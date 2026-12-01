@@ -1,0 +1,21 @@
+{
+  "name": "my-expenses",
+  "version": "1.0.0",
+  "description": "My Expenses: expense and income notebook that runs 100% on the phone",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/nunito": "^5.3.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/spa": "^1.0.0",
+    "esbuild": "^0.28.2",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0"
+  },
+  "private": true,
+  "type": "module"
+}
