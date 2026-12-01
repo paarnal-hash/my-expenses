@@ -53,7 +53,7 @@ const sum = a => a.reduce((s, e) => s + (e.cents || 0), 0);
 const byDate = (a, b) => b.date.localeCompare(a.date) || String(b.created).localeCompare(String(a.created));
 
 /* ---------- views ---------- */
-const VIEWS = ["add", "summary", "budget", "accounts", "activity", "share", "settings"];
+const VIEWS = ["add", "summary", "budget", "accounts", "invested", "activity", "share", "settings"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "add";
   VIEWS.forEach(x => $("#v-" + x).hidden = x !== v); document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v)); render();
@@ -69,7 +69,9 @@ function bars(k, list) {
   const s = Object.entries(by).sort((a, b) => b[1] - a[1]); const max = Math.max(...s.map(x => x[1]), 1);
   return s.map(([id, v]) => { const c = catOf(k, id); return `<button class="bar" data-cat="${esc(id)}" data-k="${k}" type="button"><span class="nm"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, v) / max * 100)}%;background:${esc(c.color)}"></span></span><span class="amt">${money(v)}</span></button>` }).join("") || '<p class="muted">Nothing yet this year.</p>';
 }
-let balances = {}, balEdit = "";
+let balances = {}, balEdit = "", invest = { items: [], updated: "" }, invEdit = "";
+const CAPITAL = new Set(["home-sale"]); // money that was invested, not spendable income
+const mmCash = () => balances["Fidelity Cash Management"];
 const BAL_NOTE = { "Fidelity Cash Management": "Only the cash held in the money market (core). CDs and other invested money don't count." };
 const fmtAsOf = d => d ? `${MES[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}` : "";
 function cashNow() { let c = 0, sv = 0, last = ""; for (const [a, b] of Object.entries(balances)) { const f = accInfo(a); if (f.closed || f.t === "card") continue; if (f.t === "save") sv += b.cents; else c += b.cents; if (b.asOf > last) last = b.asOf } return { c, sv, last } }
@@ -102,7 +104,7 @@ function renderAccounts(G, I) {
     return `<li class="acc t-${f.t}${f.closed ? " closed" : ""}" data-acc="${esc(a)}"><span class="ai"><svg viewBox="0 0 24 24" aria-hidden="true">${ACC_ICON[f.t]}</svg></span><span class="t"><b>${esc(a)}</b><span class="muted">${esc(sub)}</span>${balTxt}${balEd}</span><span class="aa">${y.i ? `<b class="inc">+${money(y.i)}</b>` : ""}${y.g > 0 ? `<b>−${money(y.g)}</b>` : y.g < 0 ? `<b class="inc">+${money(-y.g)} back</b>` : ""}${!y.i && !y.g ? '<span class="muted">–</span>' : ""}</span></li>` };
   let h = ""; for (const [t, label] of ACC_GROUPS) { const L = open.filter(a => accInfo(a).t === t).sort((a, b) => st[b].n - st[a].n); if (L.length) h += `<h3 class="ag">${label}</h3><ul class="list accs">${L.map(li).join("")}</ul>` }
   if (closed.length) h += `<h3 class="ag">Closed</h3><ul class="list accs">${closed.map(li).join("")}</ul>`;
-  const cn = cashNow(); $("#accCash").innerHTML = cn.last ? `<div class="big"><div><span class="muted">Cash you can use</span><b class="inc">${money(cn.c)}</b><span class="muted small">Checking + money market · ${fmtAsOf(cn.last)}</span></div><div><span class="muted">Savings</span><b>${money(cn.sv)}</b></div></div>` : "";
+  const mm = mmCash(); $("#accCash").innerHTML = mm ? `<div class="big"><div><span class="muted">Cash in Fidelity money market</span><b class="inc">${money(mm.cents)}</b><span class="muted small">${fmtAsOf(mm.asOf)} · invested money is in the Invested tab</span></div></div>` : "";
   $("#accGroups").innerHTML = h || '<p class="muted">No accounts yet.</p>';
 }
 const MAMI_LBL = [[/insur|seguro|commonwealth/i, "Health insurance"], [/pharm|medic/i, "Pharmacy & medicines"], [/co-?pay|doctor/i, "Doctor co-payments"], [/furnit|bedroom/i, "Furniture & bedroom"], [/gift/i, "Gifts"], [/cloth|shoe/i, "Clothes & shoes"], [/air|flight|jetblue|pasaje/i, "Travel"], [/real id|ship|mail/i, "Errands & paperwork"]];
@@ -125,7 +127,7 @@ function render() {
   $("#sMonth").textContent = money(year === cy ? sum(G.filter(e => +e.date.slice(5, 7) === cm + 1)) : 0); $("#sMonthL").textContent = "spent in " + MESL[cm];
   $("#sOut").textContent = money(out); $("#sOutL").textContent = "spent " + (year === cy ? "this year" : "in " + year);
   $("#sIn").textContent = money(inn); $("#sInL").textContent = "came in " + (year === cy ? "this year" : "in " + year);
-  $("#sNet").textContent = money(net); $("#sNetL").textContent = net >= 0 ? "left over" : "overspent"; $("#sNetW").className = net >= 0 ? "pos" : "neg";
+  { const mm = mmCash(); $("#sNet").textContent = mm ? money(mm.cents) : "–"; $("#sNetL").textContent = "cash in Fidelity money market" + (mm ? " · " + fmtAsOf(mm.asOf) : ""); $("#sNetW").className = "pos" }
   $("#recent").innerHTML = [...G, ...I].sort(byDate).slice(0, 6).map(row).join("") || `<li class="empty">Nothing here yet. Add your first one above!</li>`;
   let yh = ""; for (let y = cy; y >= cy - 6; y--) yh += `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`; $("#yearSel").innerHTML = yh;
   $("#rTitle").textContent = "Your " + year; $("#rIn").textContent = money(inn); $("#rOut").textContent = money(out); $("#rNet").textContent = money(net); $("#rNet").className = net >= 0 ? "inc" : "";
@@ -142,7 +144,7 @@ function render() {
   const fa = $("#fAcc").value; $("#fAcc").innerHTML = '<option value="">All accounts</option>' + allAccounts().map(a => `<option>${esc(a)}</option>`).join("") + '<option value="__none">No account</option>'; $("#fAcc").value = fa;
   const byAcc = {}; for (const e of [...G, ...I]) { const a = accName(e.account) || "No account"; const r = (byAcc[a] = byAcc[a] || { i: 0, g: 0, n: 0 }); r[e.kind] += e.cents; r.n++ }
   $("#accTable").innerHTML = Object.keys(byAcc).length ? `<table class="acct"><thead><tr><th>Account</th><th>Came in</th><th>Went out</th></tr></thead><tbody>` + Object.entries(byAcc).sort((a, b) => (b[1].g + b[1].i) - (a[1].g + a[1].i)).map(([a, r]) => `<tr><td>${esc(a)} <span class="muted">· ${r.n}</span></td><td class="inc">${r.i ? money(r.i) : "–"}</td><td>${r.g ? money(r.g) : "–"}</td></tr>`).join("") + `</tbody></table>` : '<p class="muted">Nothing yet this year.</p>';
-  renderAccounts(G, I); renderMami(G, I); if (location.hash === "#budget") renderBudget();
+  renderAccounts(G, I); renderMami(G, I); if (location.hash === "#budget") renderBudget(); if (location.hash === "#invested") renderInvest();
   const cnt = {}; for (const x of allItems.values()) if (!x.deleted) { const a = accName(x.account); if (a) cnt[a] = (cnt[a] || 0) + 1 }
   $("#accList").innerHTML = allAccounts().filter(a => !cnt[a]).map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
   const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
@@ -259,8 +261,9 @@ async function removeItem(k, id) {
 }
 function rebuild() {
   const g = [], i = [];
-  for (const x of allItems.values()) if (!x.deleted && x.y === year) (x.kind === "i" ? i : g).push(x);
-  data.g = g.sort(byDate); data.i = i.sort(byDate); render();
+  const cap = [];
+  for (const x of allItems.values()) if (!x.deleted && x.y === year) (x.kind === "i" ? (CAPITAL.has(x.cat) ? cap : i) : g).push(x);
+  data.g = g.sort(byDate); data.i = i.sort(byDate); data.cap = cap.sort(byDate); render();
 }
 
 /* ---------- capture buttons ---------- */
@@ -494,7 +497,7 @@ function renderBudget() {
   const msg = mSpent > mInc ? `You're over this month's income by ${money(mSpent - mInc)}.` : mSpent > mExp ? `Careful: you've spent more than planned, but you're still ${money(left)} under your income.` : tone === "warn" ? `Careful: spending is going faster than the month.` : B.cur ? `You're on track. You can still spend ${money(left)} this month.` : `This month stayed within the plan.`;
   $("#bTop").innerHTML = `<div class="bstat ${tone}">${esc(msg)}</div>
   <div class="big"><div><span class="muted">Income this month</span><b class="inc">${money(mInc)}</b><span class="muted small">${nPay} paychecks · ${money(mGot)} received${mExtra ? ` · +${money(mExtra)} bonus` : ""}</span></div><div><span class="muted">Most you can spend</span><b>${money(mInc)}</b><span class="muted small">Plan: ${money(mExp)} · saves ${money(mInc - mExp)}</span></div><div><span class="muted">Spent so far</span><b>${money(mSpent)}</b><span class="muted small">${money(Math.max(0, left))} left to spend</span></div></div>
-  ${(() => { const cn = cashNow(); return cn.last ? `<p class="small" style="margin:0 0 8px"><span class="muted">Cash in the bank right now:</span> <b class="inc">${money(cn.c)}</b> <span class="muted">(checking + money market, ${fmtAsOf(cn.last)}; invested money not counted)</span></p>` : "" })()}
+  ${(() => { const mm = mmCash(); return mm ? `<p class="small" style="margin:0 0 8px"><span class="muted">Cash in Fidelity money market:</span> <b class="inc">${money(mm.cents)}</b> <span class="muted">(${fmtAsOf(mm.asOf)})</span></p>` : "" })()}
   <div class="track big-track"><span class="fill ${tone}" style="width:${Math.min(100, pct * 100)}%"></span>${B.cur ? `<span class="pace" style="left:${B.dnow / B.last * 100}%" title="Today"></span>` : ""}</div>`;
   $("#bQs").innerHTML = B.Q.map(Qd => {
     const lft = Qd.planInc - Qd.spent, t = Qd.spent > Qd.planInc ? "bad" : Qd.spent > Qd.planExp ? "warn" : "ok";
@@ -532,12 +535,37 @@ $("#bAdd").onclick = () => {
   budget.lines.push({ id: "u" + Date.now().toString(36), q, t, name, amt, day: q === 1 ? 1 : 16, re }); ["#bnName", "#bnAmt", "#bnWords"].forEach(s => $(s).value = ""); saveBudget();
 };
 
+
+/* ---------- invested money (CDs, treasury fund) ---------- */
+function renderInvest() {
+  const td = new Date(); td.setHours(0, 0, 0, 0);
+  const L = invest.items.map(x => { const m = x.matures ? new Date(x.matures + "T00:00:00") : null; return { ...x, days: m ? Math.round((m - td) / 864e5) : null, est: x.rate && x.matures && x.bought ? Math.round(x.cents * x.rate / 100 * Math.max(0, (new Date(x.matures) - new Date(x.bought)) / 864e5) / 365) : 0 } }).sort((a, b) => (a.matures || "9999") < (b.matures || "9999") ? -1 : 1);
+  const tot = L.reduce((s, x) => s + x.cents, 0), estAll = L.reduce((s, x) => s + x.est, 0);
+  const intYr = [...allItems.values()].filter(x => !x.deleted && x.kind === "i" && x.cat === "intereses" && x.y === year && /fidelity/i.test(x.account || "")).reduce((s, x) => s + x.cents, 0);
+  const capYr = sum(data.cap || []);
+  const soon = L.filter(x => x.days != null && x.days >= 0 && x.days <= 45);
+  $("#invTop").innerHTML = `<div class="big"><div><span class="muted">Invested</span><b>${money(tot)}</b><span class="muted small">${invest.asOf ? "as of " + fmtAsOf(invest.asOf) : ""}</span></div><div><span class="muted">Interest earned in ${year}</span><b class="inc">${money(intYr)}</b><span class="muted small">CDs + money market</span></div></div>
+  ${soon.length ? `<div class="bstat warn small">${soon.length} CD${soon.length > 1 ? "s" : ""} (${money(soon.reduce((s, x) => s + x.cents, 0))}) mature${soon.length > 1 ? "" : "s"} in ${Math.min(...soon.map(x => x.days))}–${Math.max(...soon.map(x => x.days))} days. Decide where it goes next before then.</div>` : ""}
+  ${capYr ? `<p class="muted small" style="margin:4px 0 0">${money(capYr)} from the home sale came in this year. It's invested, so it isn't counted as income in Summary or Budget.</p>` : ""}`;
+  $("#invList").innerHTML = L.map(x => { const ed = invEdit === x.id ? `<span class="bedit" style="width:100%"><input type="number" step="0.01" inputmode="decimal" value="${(x.cents / 100).toFixed(2)}" aria-label="Amount"><button class="btn main" data-isave="${x.id}" type="button">Save</button><button class="btn warn" data-idel="${x.id}" type="button">Remove</button></span>` : "";
+    const sub = [x.rate ? x.rate + "%" : "", x.matures ? `matures ${MES[+x.matures.slice(5, 7) - 1]} ${+x.matures.slice(8, 10)}, ${x.matures.slice(0, 4)}` + (x.days != null && x.days >= 0 ? ` · in ${x.days} days` : " · matured") : "No fixed date", x.est ? `≈ ${money(x.est)} interest` : ""].filter(Boolean).join(" · ");
+    return `<li class="acc t-save" data-inv="${x.id}"><span class="ai"><svg viewBox="0 0 24 24" aria-hidden="true">${ACC_ICON.save}</svg></span><span class="t"><b>${esc(x.name)}</b><span class="${x.days != null && x.days >= 0 && x.days <= 45 ? "st warn" : "muted"}">${esc(sub)}</span>${ed}</span><span class="aa"><b>${money(x.cents)}</b></span></li>` }).join("") || '<li class="empty">Nothing here yet.</li>';
+}
+function saveInvest() { invest.updated = new Date().toISOString(); store.setMeta("invest", invest).catch(() => { }); renderInvest() }
+$("#invList").addEventListener("click", e => {
+  const s = e.target.dataset.isave, d = e.target.dataset.idel;
+  if (s) { const v = Math.round(parseFloat(e.target.parentNode.querySelector("input").value) * 100), x = invest.items.find(i => i.id === s); if (x && v >= 0) x.cents = v; invEdit = ""; saveInvest(); return }
+  if (d) { invest.items = invest.items.filter(i => i.id !== d); invEdit = ""; saveInvest(); return }
+  if (e.target.closest(".bedit")) return; const li = e.target.closest("[data-inv]"); if (!li) return; invEdit = invEdit === li.dataset.inv ? "" : li.dataset.inv; renderInvest();
+});
+$("#invAdd").onclick = () => { const name = $("#inName").value.trim(), c = Math.round(parseFloat($("#inAmt").value) * 100), r = parseFloat($("#inRate").value), m = $("#inMat").value; if (!name || !(c > 0)) { $("#inName").focus(); return } const n = new Date(); invest.items.push({ id: "i" + Date.now().toString(36), name, cents: c, rate: isNaN(r) ? null : r, matures: m || null, bought: n.toISOString().slice(0, 10) }); invest.asOf = n.toISOString().slice(0, 10); ["#inName", "#inAmt", "#inRate", "#inMat"].forEach(s => $(s).value = ""); saveInvest() };
+
 /* ---------- share (sync by file) ---------- */
 async function buildExport(withPhotos) {
   const items = [...allItems.values()];
   let receipts = [];
   if (withPhotos) { const used = new Set(items.filter(x => x.receipt && !x.deleted).map(x => x.receipt)); receipts = (await store.allReceipts()).filter(r => used.has(r.id)) }
-  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, budget, balances, items, receipts };
+  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, budget, balances, invest, items, receipts };
 }
 $("#shareBtn").onclick = async () => {
   const btn = $("#shareBtn"); btn.disabled = true;
@@ -589,6 +617,7 @@ async function mergeIn(p) {
   }
   if (p.budget && Array.isArray(p.budget.lines) && p.budget.lines.length && String(p.budget.updated || "") > String(budget.updated || "")) { budget = { lines: p.budget.lines.filter(l => l && typeof l.id === "string" && ["inc", "bill", "var", "pay", "extra"].includes(l.t)).map(l => ({ anchor: l.anchor ? String(l.anchor).slice(0, 10) : undefined, id: l.id, q: +l.q === 2 ? 2 : 1, t: l.t, name: String(l.name || "").slice(0, 80), amt: Math.round(+l.amt || 0), day: +l.day || 1, re: l.re ? String(l.re).slice(0, 200) : undefined, cats: Array.isArray(l.cats) ? l.cats.map(String) : undefined, min: l.min != null ? +l.min : undefined, max: l.max != null ? +l.max : undefined })), updated: String(p.budget.updated) }; await store.setMeta("budget", budget) }
   if (p.balances && typeof p.balances === "object") { let ch = false; for (const [a, b] of Object.entries(p.balances)) { if (!b || typeof b.cents !== "number" || !/^\d{4}-\d{2}-\d{2}$/.test(b.asOf || "")) continue; const c = balances[a]; if (!c || String(b.updated || "") > String(c.updated || "")) { balances[String(a).slice(0, 80)] = { cents: Math.round(b.cents), asOf: b.asOf, updated: String(b.updated || "") }; ch = true } } if (ch) await store.setMeta("balances", balances) }
+  if (p.invest && Array.isArray(p.invest.items) && String(p.invest.updated || "") > String(invest.updated || "")) { invest = { asOf: /^\d{4}-\d{2}-\d{2}$/.test(p.invest.asOf || "") ? p.invest.asOf : "", updated: String(p.invest.updated), items: p.invest.items.filter(x => x && typeof x.id === "string" && typeof x.cents === "number").map(x => ({ id: x.id, name: String(x.name || "").slice(0, 100), cents: Math.round(x.cents), rate: typeof x.rate === "number" ? x.rate : null, matures: /^\d{4}-\d{2}-\d{2}$/.test(x.matures || "") ? x.matures : null, bought: /^\d{4}-\d{2}-\d{2}$/.test(x.bought || "") ? x.bought : null })) }; await store.setMeta("invest", invest) }
   const st = p.settings;
   if (st && String(st.updated || "") > String(settingsUpdated || "") && Array.isArray(st.categories) && Array.isArray(st.incomeCats)) {
     const ok = c => c && typeof c.id === "string" && typeof c.name === "string";
@@ -618,6 +647,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     for (const x of await store.allItems()) allItems.set(x.id, x);
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length) budget = bd }
     balances = (await store.getMeta("balances")) || {};
+    { const iv = await store.getMeta("invest"); if (iv && Array.isArray(iv.items)) invest = iv }
     ensureCats();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }

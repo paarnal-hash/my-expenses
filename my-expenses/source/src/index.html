@@ -24,6 +24,7 @@
     <a href="#summary" data-v="summary"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Summary</a>
     <a href="#budget" data-v="budget"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Budget</a>
     <a href="#accounts" data-v="accounts"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Accounts</a>
+    <a href="#invested" data-v="invested"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>Invested</a>
     <a href="#activity" data-v="activity"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>Activity</a>
     <a href="#share" data-v="share"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Share</a>
     <a href="#settings" data-v="settings"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
@@ -147,6 +148,20 @@
     <p class="muted">Opened a new account or card? Add it here so you can pick it when you add an expense. Accounts that have no entries show up here, so you can delete them if you don't need them.</p>
     <ul class="list" id="accList"></ul>
     <div class="row"><input id="newAcc" placeholder="New account (e.g. DCU Checking)" style="flex:1;min-width:180px"><button class="btn main" id="addAcc" type="button">Add</button></div>
+  </div>
+</section>
+
+<section id="v-invested" hidden>
+  <div class="card">
+    <h2>Invested money</h2>
+    <p class="muted" style="margin-top:0">Money that's put away in CDs and the treasury fund. It isn't counted as cash or income anywhere else in the app. Tap one to change its amount.</p>
+    <div id="invTop"></div>
+    <ul class="list accs" id="invList"></ul>
+  </div>
+  <div class="card cats">
+    <h2>Add an investment</h2>
+    <div class="row"><input id="inName" placeholder="Name (e.g. CD Ally 4.2%)" style="flex:2;min-width:160px"><input id="inAmt" type="number" step="0.01" inputmode="decimal" placeholder="Amount" style="flex:1;min-width:110px"></div>
+    <div class="row"><input id="inRate" type="number" step="0.01" inputmode="decimal" placeholder="Rate % (optional)" style="flex:1;min-width:120px"><input id="inMat" type="date" aria-label="Matures on" style="flex:1;min-width:140px"><button class="btn main" id="invAdd" type="button">Add</button></div>
   </div>
 </section>
 
