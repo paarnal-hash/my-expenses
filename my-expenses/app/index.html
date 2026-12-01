@@ -22,6 +22,7 @@
   <nav>
     <a href="#add" data-v="add"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</a>
     <a href="#summary" data-v="summary"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Summary</a>
+    <a href="#accounts" data-v="accounts"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Accounts</a>
     <a href="#activity" data-v="activity"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>Activity</a>
     <a href="#share" data-v="share"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Share</a>
     <a href="#settings" data-v="settings"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
@@ -110,6 +111,20 @@
   </div>
 </section>
 
+<section id="v-accounts" hidden>
+  <div class="card">
+    <div class="row" style="margin:0 0 4px;justify-content:space-between"><h2 id="aTitle" style="margin:0">Your accounts</h2></div>
+    <p class="muted" id="aSub" style="margin-top:4px"></p>
+    <div id="accGroups"></div>
+  </div>
+  <div class="card cats">
+    <h2>Add an account</h2>
+    <p class="muted">Opened a new account or card? Add it here so you can pick it when you add an expense. Accounts that have no entries show up here, so you can delete them if you don't need them.</p>
+    <ul class="list" id="accList"></ul>
+    <div class="row"><input id="newAcc" placeholder="New account (e.g. DCU Checking)" style="flex:1;min-width:180px"><button class="btn main" id="addAcc" type="button">Add</button></div>
+  </div>
+</section>
+
 <section id="v-activity" hidden>
   <div class="card">
     <div class="row" style="margin:0;justify-content:space-between">
@@ -142,12 +157,6 @@
     <div class="row"><button class="btn main" id="impPick" type="button">Choose CSV file</button><input type="file" id="impFile" hidden></div>
     <div class="status" id="impStatus"></div>
     <div id="impOut"></div>
-  </div>
-  <div class="card cats">
-    <h2>Accounts and cards</h2>
-    <p class="muted">Your bank accounts and credit cards. Each entry can say which one it came from.</p>
-    <ul class="list" id="accList"></ul>
-    <div class="row"><input id="newAcc" placeholder="New account (e.g. DCU Checking)" style="flex:1;min-width:180px"><button class="btn main" id="addAcc" type="button">Add</button></div>
   </div>
   <div class="card cats">
     <h2>Expense categories</h2>

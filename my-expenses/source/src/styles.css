@@ -26,7 +26,7 @@ nav a{color:var(--hdrInk);text-decoration:none;padding:10px 18px;border-radius:9
 nav a{gap:7px;font-weight:800;outline:2.5px solid transparent;outline-offset:3px;transition:transform .15s}
 nav a .ni{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 nav a[data-v=add]{background:#4da3ff;color:#06203f}nav a[data-v=summary]{background:#4cf0a6;color:#06331f}
-nav a[data-v=activity]{background:#a78bfa;color:#1e1240}nav a[data-v=share]{background:#67e8f9;color:#06303a}nav a[data-v=settings]{background:#cbd5e1;color:#1e2633}
+nav a[data-v=accounts]{background:#ffc75f;color:#3a2600}nav a[data-v=activity]{background:#a78bfa;color:#1e1240}nav a[data-v=share]{background:#67e8f9;color:#06303a}nav a[data-v=settings]{background:#cbd5e1;color:#1e2633}
 nav a.on{outline-color:#ffffff;transform:translateY(-1px)}
 @media(prefers-reduced-motion:reduce){nav a{transition:none}nav a.on{transform:none}}
 main{max-width:860px;margin:-44px auto 40px;padding:0 max(4vw,14px)}
@@ -137,3 +137,12 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 @keyframes cRing{0%,37%{opacity:0;transform:scale(.6)}40%{opacity:1}75%,100%{opacity:0;transform:scale(1.5)}}
 @keyframes cSpark{0%,38%{opacity:0;transform:scale(.5) rotate(0)}46%{opacity:1}80%,100%{opacity:0;transform:scale(1.25) rotate(25deg)}}
 @media(prefers-reduced-motion:reduce){.gulp.play,.gulp.play *{animation-duration:.01s!important}}
+
+.ag{margin:18px 0 6px;font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+.accs li.acc{display:flex;align-items:center;gap:12px;cursor:pointer}
+.acc .ai{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center}
+.acc .ai svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.acc.t-bank .ai{background:#4da3ff22;color:#4da3ff}.acc.t-save .ai{background:#4cf0a622;color:#4cf0a6}.acc.t-card .ai{background:#a78bfa22;color:#a78bfa}.acc.t-cash .ai{background:#ffc75f22;color:#ffc75f}
+.acc .t{flex:1;min-width:0;display:flex;flex-direction:column}.acc .t b{overflow-wrap:anywhere}
+.acc .aa{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;font-size:15px}
+.acc.closed{opacity:.55}

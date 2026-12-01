@@ -53,7 +53,7 @@ const sum = a => a.reduce((s, e) => s + (e.cents || 0), 0);
 const byDate = (a, b) => b.date.localeCompare(a.date) || String(b.created).localeCompare(String(a.created));
 
 /* ---------- views ---------- */
-const VIEWS = ["add", "summary", "activity", "share", "settings"];
+const VIEWS = ["add", "summary", "accounts", "activity", "share", "settings"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "add";
   VIEWS.forEach(x => $("#v-" + x).hidden = x !== v); document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v)); render();
@@ -68,6 +68,34 @@ function bars(k, list) {
   const by = {}; list.forEach(e => { const id = catOf(k, e.cat).id; by[id] = (by[id] || 0) + e.cents });
   const s = Object.entries(by).sort((a, b) => b[1] - a[1]); const max = Math.max(...s.map(x => x[1]), 1);
   return s.map(([id, v]) => { const c = catOf(k, id); return `<button class="bar" data-cat="${esc(id)}" data-k="${k}" type="button"><span class="nm"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, v) / max * 100)}%;background:${esc(c.color)}"></span></span><span class="amt">${money(v)}</span></button>` }).join("") || '<p class="muted">Nothing yet this year.</p>';
+}
+const ACC_INFO = {
+  "Fidelity Cash Management": { t: "bank", own: "Joint", note: "Paychecks, rent, utilities" },
+  "DCU Free Checking": { t: "bank", own: "Pete", note: "Mami's transfers arrive here" },
+  "X Money": { t: "bank", own: "Pete", note: "Pete's paycheck goes here" },
+  "Citi Checking (closed)": { t: "bank", closed: true, note: "Closed · history until Nov 2026" },
+  "Citi Accelerate Savings": { t: "save" }, "DCU Primary Savings": { t: "save", own: "Pete" },
+  "Fidelity Visa 8903": { t: "card", own: "Pete" }, "Costco Visa (Citi)": { t: "card" },
+  "Citi Double Cash · Ana 7592": { t: "card", own: "Ana" }, "Citi Double Cash · Pete 2865": { t: "card", own: "Pete" },
+  "Amazon Chase Visa": { t: "card" }, "Cash": { t: "cash" }
+};
+const accInfo = a => ACC_INFO[a] || { t: /visa|card|amex|master|discover|double cash/i.test(a) ? "card" : /saving/i.test(a) ? "save" : /^cash$/i.test(a) ? "cash" : "bank", closed: /closed|cerrad/i.test(a) };
+const ACC_GROUPS = [["bank", "Bank accounts"], ["save", "Savings"], ["card", "Credit cards"], ["cash", "Cash"]];
+const ACC_ICON = { bank: '<path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>', save: '<path d="M5 11a7 6 0 0 1 13-1h2v4h-2a7 6 0 0 1-3 3v3h-3v-2h-2v2H7v-3a6 6 0 0 1-2-6z"/><circle cx="15" cy="10" r=".8"/>', card: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/>', cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/>' };
+function renderAccounts(G, I) {
+  const st = {}; for (const a of allAccounts()) st[a] = { i: 0, g: 0, n: 0, last: "" };
+  for (const x of allItems.values()) { if (x.deleted) continue; const a = accName(x.account); if (!a) continue; const r = (st[a] = st[a] || { i: 0, g: 0, n: 0, last: "" }); r.n++; if (x.date > r.last) r.last = x.date }
+  const yr = {}; for (const e of [...G, ...I]) { const a = accName(e.account); if (!a) continue; const r = (yr[a] = yr[a] || { i: 0, g: 0 }); r[e.kind] += e.cents }
+  const names = Object.keys(st), open = names.filter(a => !accInfo(a).closed), closed = names.filter(a => accInfo(a).closed);
+  const nCards = open.filter(a => accInfo(a).t === "card").length;
+  $("#aSub").textContent = `${open.length - nCards} accounts and ${nCards} cards${closed.length ? `, plus ${closed.length} closed` : ""}. Amounts are what came in and went out in ${year}. Tap one to see its entries.`;
+  const fmtD = d => d ? MES[+d.slice(5, 7) - 1] + " " + +d.slice(8, 10) + (d.slice(0, 4) != String(new Date().getFullYear()) ? ", " + d.slice(0, 4) : "") : "";
+  const li = a => { const f = accInfo(a), r = st[a], y = yr[a] || { i: 0, g: 0 };
+    const sub = [f.own, f.note, r.n ? `${r.n} ${r.n === 1 ? "entry" : "entries"} · last ${fmtD(r.last)}` : "No entries yet"].filter(Boolean).join(" · ");
+    return `<li class="acc t-${f.t}${f.closed ? " closed" : ""}" data-acc="${esc(a)}"><span class="ai"><svg viewBox="0 0 24 24" aria-hidden="true">${ACC_ICON[f.t]}</svg></span><span class="t"><b>${esc(a)}</b><span class="muted">${esc(sub)}</span></span><span class="aa">${y.i ? `<b class="inc">+${money(y.i)}</b>` : ""}${y.g > 0 ? `<b>−${money(y.g)}</b>` : y.g < 0 ? `<b class="inc">+${money(-y.g)} back</b>` : ""}${!y.i && !y.g ? '<span class="muted">–</span>' : ""}</span></li>` };
+  let h = ""; for (const [t, label] of ACC_GROUPS) { const L = open.filter(a => accInfo(a).t === t).sort((a, b) => st[b].n - st[a].n); if (L.length) h += `<h3 class="ag">${label}</h3><ul class="list accs">${L.map(li).join("")}</ul>` }
+  if (closed.length) h += `<h3 class="ag">Closed</h3><ul class="list accs">${closed.map(li).join("")}</ul>`;
+  $("#accGroups").innerHTML = h || '<p class="muted">No accounts yet.</p>';
 }
 function render() {
   if (!me) return;
@@ -93,8 +121,9 @@ function render() {
   const fa = $("#fAcc").value; $("#fAcc").innerHTML = '<option value="">All accounts</option>' + allAccounts().map(a => `<option>${esc(a)}</option>`).join("") + '<option value="__none">No account</option>'; $("#fAcc").value = fa;
   const byAcc = {}; for (const e of [...G, ...I]) { const a = accName(e.account) || "No account"; const r = (byAcc[a] = byAcc[a] || { i: 0, g: 0, n: 0 }); r[e.kind] += e.cents; r.n++ }
   $("#accTable").innerHTML = Object.keys(byAcc).length ? `<table class="acct"><thead><tr><th>Account</th><th>Came in</th><th>Went out</th></tr></thead><tbody>` + Object.entries(byAcc).sort((a, b) => (b[1].g + b[1].i) - (a[1].g + a[1].i)).map(([a, r]) => `<tr><td>${esc(a)} <span class="muted">· ${r.n}</span></td><td class="inc">${r.i ? money(r.i) : "–"}</td><td>${r.g ? money(r.g) : "–"}</td></tr>`).join("") + `</tbody></table>` : '<p class="muted">Nothing yet this year.</p>';
+  renderAccounts(G, I);
   const cnt = {}; for (const x of allItems.values()) if (!x.deleted) { const a = accName(x.account); if (a) cnt[a] = (cnt[a] || 0) + 1 }
-  $("#accList").innerHTML = allAccounts().map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
+  $("#accList").innerHTML = allAccounts().filter(a => !cnt[a]).map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
   const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
   $("#lTotal").textContent = `${list.length} entries · ` + (fKind === "g" ? "expenses " + money(sum(lg)) : fKind === "i" ? "income " + money(sum(li)) : `in ${money(sum(li))} · out ${money(sum(lg))}`);
   $("#all").innerHTML = (list.slice(0, 500).map(row).join("") + (list.length > 500 ? `<li class="empty">Showing 500 of ${list.length}. Use the filters to see the rest.</li>` : "")) || `<li class="empty">No entries match that filter.</li>`;
@@ -288,6 +317,7 @@ document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
   const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, { id, name: n, hint: "", color: COLORS[cats[k].length % COLORS.length] }); inp.value = ""; saveCats();
 });
 $("#addAcc").onclick = () => { const n = $("#newAcc").value.trim().slice(0, 60); if (!n) return; if (!accounts.includes(n)) accounts.push(n); $("#newAcc").value = ""; saveCats() };
+$("#accGroups").addEventListener("click", e => { const x = e.target.closest("[data-acc]"); if (!x) return; fKind = ""; $("#fCat").value = ""; $("#fMonth").value = ""; $("#q").value = ""; $("#fAcc").value = x.dataset.acc; location.hash = "activity"; scrollTo(0, 0) });
 $("#accList").addEventListener("click", e => { const a = e.target.dataset.delacc; if (!a) return; accounts = accounts.filter(x => x !== a); saveCats() });
 
 /* ---------- Simplifi import ---------- */
