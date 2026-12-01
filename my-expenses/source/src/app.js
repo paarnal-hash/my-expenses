@@ -1,0 +1,409 @@
+// My Expenses — main app
+import { store } from "./store.js";
+import { ocr, parseReceiptText } from "./receipt.js";
+import { sfDefault, sfRows } from "./simplifi.js";
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const money = c => fmt.format((c || 0) / 100);
+const pad = n => String(n).padStart(2, "0");
+const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) };
+const MES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MESL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const COLORS = ["#2f8580", "#e07a5f", "#7a9e7e", "#c9a24b", "#8b7fb8", "#d48aa4", "#5b8db8", "#b07a4f", "#6fa8a0", "#a3b35b", "#c46b6b", "#7c8a99", "#d9a066", "#4f7d6b", "#9a6fa0", "#8c8c7a"];
+const mk = list => list.map((c, i) => ({ id: c[0], name: c[1], hint: c[2], color: COLORS[i % COLORS.length] }));
+const DEF = {
+  g: mk([
+    ["vivienda", "Housing (rent, mortgage, HOA)", "rent, Avalon, mortgage, HOA, deposit, renta, hipoteca"], ["casa", "Home & repairs", "Home Depot, furniture, cleaning, kitchen, plumber, repair, muebles"],
+    ["servicios", "Utilities (power, water, gas)", "Eversource, National Grid, electric, electricity, water bill, gas bill, luz, agua"], ["internet", "Internet, phone & TV", "Verizon, Comcast, Xfinity, AT&T, cell phone, cable, celular"],
+    ["super", "Groceries", "Whole Foods, Trader Joe's, Market Basket, Wegmans, Costco, groceries, bakery, coffee beans, chocolate, supermercado"], ["vino", "Wine & spirits", "wine, scotch, whisky, liquor, Total Wine, vino"],
+    ["restaurantes", "Restaurants & coffee", "restaurant, Cava, ice cream, fast food, bar, lunch, dinner, Starbucks, coffee, restaurante, cena"], ["carro", "Car & transport", "BMW payment, gas, gasoline, fuel, parking, toll, car wash, Uber, Lyft, registration, gasolina"],
+    ["salud", "Health", "doctor, CVS, Walgreens, pharmacy, medicine, vitamins, glasses, therapy, farmacia"], ["personal", "Personal care", "hair salon, haircut, hair color, perfume, cream, peluquería"],
+    ["compras", "Clothes & shopping", "clothes, shoes, Amazon, Target, electronics, ropa, zapatos"], ["regalos", "Gifts for others", "gift, birthday, Christmas, regalo, cumpleaños"],
+    ["mami", "Mami", "Mami's insurance, Mami's pharmacy, gifts for Mami"], ["viajes", "Travel", "flight, airfare, hotel, rental car, travel food, vuelo, viaje"],
+    ["suscripciones", "Subscriptions", "Claude, Google One, Amazon Prime, Costco membership, Netflix, Spotify, music"], ["seguros", "Insurance", "car insurance, home insurance, seguro"],
+    ["educacion", "Education", "course, books, tuition, Udemy, class"], ["deporte", "Sports", "tennis, golf, gym, lessons, tenis"],
+    ["impuestos", "Taxes & fees", "IRS, taxes, accountant, tax prep, impuestos"], ["mudanza", "Move to Boston", "moving, movers, Armstrong, boxes, car shipping, mudanza"],
+    ["otros", "Other", ""]]),
+  i: mk([["salario", "Salary", "paycheck, salary, payroll, sueldo"], ["bonos", "Bonus & commission", "bonus, commission, bono"], ["severance", "Severance", "severance"],
+    ["mami", "Mami", "Mami gave us, Mami's $500, Zelle from Mami, Mami nos dio"], ["intereses", "Interest & cash back", "interest, cash back, rewards, intereses"], ["otros", "Other income", "refund, reimbursement, deposit, sale, reembolso"]])
+};
+const KN = { g: "Expense", i: "Income" };
+
+let me = null, deviceId = null, allItems = new Map(), settingsUpdated = "", syncMeta = {};
+let cats = { g: DEF.g.map(c => ({ ...c })), i: DEF.i.map(c => ({ ...c })) }, data = { g: [], i: [] }, year = new Date().getFullYear();
+let pending = [], pendingReceipt = null, fKind = "g";
+const catOf = (k, id) => cats[k].find(c => c.id === id) || cats[k].find(c => c.id === "otros") || { id: "otros", name: "Other", color: "#8c8c7a" };
+const note = t => { const n = $("#note"); n.textContent = t || ""; n.classList.toggle("show", !!t) };
+const status = t => { const s = $("#status"); s.textContent = t || ""; s.classList.toggle("show", !!t) };
+const sum = a => a.reduce((s, e) => s + (e.cents || 0), 0);
+const byDate = (a, b) => b.date.localeCompare(a.date) || String(b.created).localeCompare(String(a.created));
+
+/* ---------- views ---------- */
+const VIEWS = ["add", "summary", "activity", "share", "settings"];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "add";
+  VIEWS.forEach(x => $("#v-" + x).hidden = x !== v); document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v)); render();
+}
+addEventListener("hashchange", route);
+const catOptions = (k, sel) => cats[k].map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+function row(e) {
+  const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i";
+  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(c.color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(c.name)} · ${MES[+m - 1]} ${+d}${e.note ? " · " + esc(e.note) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+}
+function bars(k, list) {
+  const by = {}; list.forEach(e => { const id = catOf(k, e.cat).id; by[id] = (by[id] || 0) + e.cents });
+  const s = Object.entries(by).sort((a, b) => b[1] - a[1]); const max = Math.max(...s.map(x => x[1]), 1);
+  return s.map(([id, v]) => { const c = catOf(k, id); return `<button class="bar" data-cat="${esc(id)}" data-k="${k}" type="button"><span class="nm"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, v) / max * 100)}%;background:${esc(c.color)}"></span></span><span class="amt">${money(v)}</span></button>` }).join("") || '<p class="muted">Nothing yet this year.</p>';
+}
+function render() {
+  if (!me) return;
+  const now = new Date(), cm = now.getMonth(), cy = now.getFullYear(), G = data.g, I = data.i;
+  const out = sum(G), inn = sum(I), net = inn - out;
+  $("#sMonth").textContent = money(year === cy ? sum(G.filter(e => +e.date.slice(5, 7) === cm + 1)) : 0); $("#sMonthL").textContent = "spent in " + MESL[cm];
+  $("#sOut").textContent = money(out); $("#sOutL").textContent = "spent " + (year === cy ? "this year" : "in " + year);
+  $("#sIn").textContent = money(inn); $("#sInL").textContent = "came in " + (year === cy ? "this year" : "in " + year);
+  $("#sNet").textContent = money(net); $("#sNetL").textContent = net >= 0 ? "left over" : "overspent"; $("#sNetW").className = net >= 0 ? "pos" : "neg";
+  $("#recent").innerHTML = [...G, ...I].sort(byDate).slice(0, 6).map(row).join("") || `<li class="empty">Nothing here yet. Add your first one above!</li>`;
+  let yh = ""; for (let y = cy; y >= cy - 6; y--) yh += `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`; $("#yearSel").innerHTML = yh;
+  $("#rTitle").textContent = "Your " + year; $("#rIn").textContent = money(inn); $("#rOut").textContent = money(out); $("#rNet").textContent = money(net); $("#rNet").className = net >= 0 ? "inc" : "";
+  const mo = new Array(12).fill(0), mi = new Array(12).fill(0); G.forEach(e => mo[+e.date.slice(5, 7) - 1] += e.cents); I.forEach(e => mi[+e.date.slice(5, 7) - 1] += e.cents);
+  const active = mo.filter(x => x > 0).length || 1;
+  $("#rSub").textContent = G.length ? `${G.length} expenses. Monthly average: ${money(Math.round(out / active))}. Tap a category to see the details.` : "";
+  $("#bars").innerHTML = bars("g", G); $("#ibars").innerHTML = bars("i", I);
+  const mm = Math.max(...mo, ...mi, 1);
+  $("#months").innerHTML = mo.map((v, i) => `<div title="${MESL[i]}: in ${money(mi[i])}, out ${money(v)}"><span class="mb"><i class="in" style="height:${Math.max(0, mi[i]) / mm * 100}%"></i><i class="out" style="height:${Math.max(0, v) / mm * 100}%"></i></span>${MES[i]}</div>`).join("");
+  document.querySelectorAll("#fKind button").forEach(b => b.classList.toggle("on", b.dataset.k === fKind));
+  const fc = $("#fCat").value, fm = $("#fMonth").value;
+  $("#fCat").innerHTML = '<option value="">All categories</option>' + (fKind ? catOptions(fKind, "") : ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")); $("#fCat").value = fc;
+  $("#fMonth").innerHTML = '<option value="">All of ' + year + "</option>" + MESL.map((m, i) => `<option value="${i + 1}">${m}</option>`).join(""); $("#fMonth").value = fm;
+  const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
+  $("#lTotal").textContent = `${list.length} entries · ` + (fKind === "g" ? "expenses " + money(sum(lg)) : fKind === "i" ? "income " + money(sum(li)) : `in ${money(sum(li))} · out ${money(sum(lg))}`);
+  $("#all").innerHTML = (list.slice(0, 500).map(row).join("") + (list.length > 500 ? `<li class="empty">Showing 500 of ${list.length}. Use the filters to see the rest.</li>` : "")) || `<li class="empty">No entries match that filter.</li>`;
+  for (const k of ["g", "i"]) {
+    const used = {}; data[k].forEach(e => used[e.cat] = 1);
+    $("#catList-" + k).innerHTML = cats[k].map((c, i) => `<div class="cr" data-i="${i}" data-k="${k}"><button class="sw" type="button" data-act="color" style="background:${esc(c.color)}" aria-label="Change color"></button><input data-f="name" value="${esc(c.name)}" aria-label="Name"><input class="hint" data-f="hint" value="${esc(c.hint)}" placeholder="Hints: words or places" aria-label="Hints">${c.id === "otros" || used[c.id] ? "<span></span>" : '<button class="btn warn" type="button" data-act="del">Delete</button>'}</div>`).join("");
+  }
+  $("#meName").textContent = me; document.querySelectorAll(".otherName").forEach(x => x.textContent = other());
+  $("#who").textContent = me;
+  const nAll = [...allItems.values()].filter(x => !x.deleted).length;
+  $("#storeInfo").textContent = `${nAll} entries saved on this phone. Nothing is sent to the internet.`;
+  $("#syncInfo").textContent = [syncMeta.sent ? `Last sent: ${fmtDate(syncMeta.sent)}` : "You haven't sent your data yet", syncMeta.recv ? `Last received: ${fmtDate(syncMeta.recv)}` : ""].filter(Boolean).join(" · ");
+  const last = [syncMeta.sent, syncMeta.recv].filter(Boolean).sort().pop();
+  const nag = nAll > 0 && (!last || Date.now() - new Date(last) > 7 * 864e5);
+  $("#syncNag").hidden = !nag; if (nag) $("#syncNag").textContent = last ? `It's been over a week since you shared data with ${other()}. Go to Share to sync up and keep a backup.` : `Tip: go to Share to send your data to ${other()} and keep a backup.`;
+
+}
+const other = () => me === "Pete" ? "Ana" : me === "Ana" ? "Pete" : "the other person";
+const fmtDate = iso => new Date(iso).toLocaleString("en-US", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+function filtered() {
+  let fc = $("#fCat").value; const fm = $("#fMonth").value, q = $("#q").value.trim().toLowerCase();
+  let fk = fKind; if (!fKind && fc) [fk, fc] = fc.split(":");
+  const pool = fKind ? data[fKind] : (fc ? data[fk] : [...data.g, ...data.i]);
+  return pool.filter(e => (!fc || catOf(e.kind, e.cat).id === fc) && (!fm || +e.date.slice(5, 7) === +fm) && (!q || ((e.merchant || "") + " " + (e.note || "") + " " + catOf(e.kind, e.cat).name).toLowerCase().includes(q))).sort(byDate);
+}
+
+/* ---------- parsing ---------- */
+function clean(items) {
+  return (Array.isArray(items) ? items : []).map(it => {
+    const k = /ingreso|income/i.test(it.kind || "") ? "i" : "g";
+    return { kind: k, amount: Math.abs(parseFloat(String(it.amount).replace(/[^0-9.\-]/g, ""))) || 0, merchant: String(it.merchant || "").slice(0, 80), cat: cats[k].some(c => c.id === it.category) ? it.category : "otros", date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || "") ? it.date : todayStr(), note: String(it.note || "").slice(0, 140) };
+  }).filter(it => it.amount > 0);
+}
+function dayShift(t) {
+  const low = t.toLowerCase(); const d = new Date();
+  if (/antier|anteayer|antes de ayer|day before yesterday/.test(low)) d.setDate(d.getDate() - 2); else if (/\bayer\b|\byesterday\b/.test(low)) d.setDate(d.getDate() - 1); else return null;
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+function localParse(t) {
+  const out = []; const when = dayShift(t) || todayStr();
+  for (const p of t.split(/\s+(?:y|and)\s+|,(?!\d{3})|;|\n/i)) {
+    const m = p.match(/\$?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)/); if (!m) continue; const low = p.toLowerCase();
+    const kind = /me pagaron|nos dio|me dio|nos dieron|recib[ií]|sueldo|salario|bono|ingreso|me entr[óo]|nos entr[óo]|dep[óo]sito|cobr[ée]|gave (us|me)|paid (us|me)|got paid|received|paycheck|salary|bonus|income|deposit|came in|refund/.test(low) ? "ingreso" : "gasto"; const k = kind === "ingreso" ? "i" : "g";
+    const has = h => { h = h.trim().toLowerCase(); return h.length > 1 && new RegExp("(^|[^\\p{L}])" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^\\p{L}])", "u").test(low) };
+    const c = cats[k].find(c => [c.name, ...(c.hint || "").split(",")].some(has));
+    out.push({ kind, amount: parseFloat(/,\d{3}/.test(m[1]) ? m[1].replace(/,/g, "") : m[1].replace(",", ".")), merchant: ((p.match(/\b(?:en|at|from)\s+(.+?)(?:\s+(?:ayer|hoy|antier|anteayer|yesterday|today|the day before yesterday))?$/i) || [])[1] || (kind === "ingreso" && c ? c.name : "")).trim(), category: c ? c.id : "otros", date: when, note: "" });
+  }
+  return clean(out);
+}
+async function parseText(t) { return localParse(t) }
+async function shrink(file, max = 1400, q = .8) {
+  const img = await createImageBitmap(file); let s = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  for (let i = 0; i < 5; i++) {
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const url = c.toDataURL("image/jpeg", q); if (url.length < 750000) return url; s *= .75; q = Math.max(.5, q - .1);
+  }
+  return c.toDataURL("image/jpeg", .5);
+}
+async function parseReceipt(dataUrl, onProgress) {
+  const text = await ocr(dataUrl, onProgress);
+  const r = parseReceiptText(text, todayStr());
+  if (!r.total) return { items: [], merchant: r.merchant, date: r.date };
+  const low = (r.merchant || "").toLowerCase();
+  const c = cats.g.find(c => c.id !== "vino" && [c.name, ...(c.hint || "").split(",")].some(h => h.trim().length > 2 && low.includes(h.trim().toLowerCase())));
+  const base = { kind: "g", merchant: r.merchant, date: r.date, note: "" };
+  const items = [];
+  if (r.wine && r.wine < r.total - 0.01) { items.push({ ...base, amount: +(r.total - r.wine).toFixed(2), cat: c ? c.id : "super" }); items.push({ ...base, amount: r.wine, cat: "vino", note: "wine/spirits on receipt" }) }
+  else items.push({ ...base, amount: r.total, cat: r.wine ? "vino" : (c ? c.id : "otros") });
+  return { items };
+}
+
+/* ---------- review & save ---------- */
+function showReview(items, receipt) { pending = items.map(i => ({ ...i })); pendingReceipt = receipt || null; drawReview() }
+function drawReview() {
+  if (!pending.length) { $("#review").innerHTML = ""; return }
+  $("#review").innerHTML = `<p style="margin:16px 0 0;font-weight:800">Does this look right? You can change anything.</p>` +
+    (pendingReceipt ? `<img class="thumb" style="margin-top:10px" src="${esc(pendingReceipt)}" alt="Receipt">` : "") +
+    pending.map((p, i) => `<div class="item" data-i="${i}"><label class="full">Type<span class="seg" data-kind="${i}"><button type="button" data-v="g" class="${p.kind === "g" ? "on" : ""}">I spent</button><button type="button" data-v="i" class="${p.kind === "i" ? "on" : ""}">Came in</button></span></label>
+ <label>Amount ($)<input type="number" inputmode="decimal" step="0.01" min="0" data-f="amount" value="${esc(p.amount)}"></label>
+ <label>Category<select data-f="cat">${catOptions(p.kind, p.cat)}</select></label><label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
+ <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label class="full">Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
+ ${pending.length > 1 ? `<button class="linkbtn full" type="button" data-rm="${i}" style="color:var(--coral);text-align:left">Remove this one</button>` : ""}</div>`).join("") +
+    `<div class="row"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
+}
+$("#review").addEventListener("input", e => { const it = e.target.closest(".item"); if (!it || !e.target.dataset.f) return; const p = pending[+it.dataset.i]; const f = e.target.dataset.f; p[f] = f === "amount" ? parseFloat(e.target.value) || 0 : e.target.value });
+$("#review").addEventListener("click", async e => {
+  const sg = e.target.closest("[data-kind]");
+  if (sg && e.target.dataset.v) { const p = pending[+sg.dataset.kind]; if (p.kind !== e.target.dataset.v) { p.kind = e.target.dataset.v; p.cat = "otros" } drawReview(); return }
+  if (e.target.dataset.rm) { pending.splice(+e.target.dataset.rm, 1); drawReview() }
+  if (e.target.id === "cancel") { pending = []; pendingReceipt = null; drawReview(); status("") }
+  if (e.target.id === "saveAll") {
+    const ok = pending.filter(p => p.amount > 0); if (!ok.length) { status("Enter the amount."); return }
+    e.target.disabled = true; let receiptId = null;
+    if (pendingReceipt && ok.some(p => p.kind === "g")) { try { receiptId = "r" + newId(); await store.putReceipt(receiptId, pendingReceipt) } catch (err) { console.warn(err) } }
+    let n = 0;
+    for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto" }); n++ }
+    pending = []; pendingReceipt = null; drawReview(); $("#txt").value = ""; status(n > 1 ? `Done! Saved ${n} entries.` : "Done! Saved."); setTimeout(() => status(""), 3500);
+  }
+});
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + (deviceId || "").slice(0, 4);
+async function saveItem(k, d, id) {
+  const e = { ...d, kind: k, y: +d.date.slice(0, 4), updated: new Date().toISOString(), by: me, deleted: false }; if (!e.created) e.created = e.updated; e.id = id || newId();
+  try { await store.putItem(e); allItems.set(e.id, e); rebuild(); return true }
+  catch (err) { console.warn(err); status("Couldn't save on this phone."); return false }
+}
+async function removeItem(k, id) {
+  const x = allItems.get(id); if (!x) return;
+  const t = { ...x, deleted: true, updated: new Date().toISOString(), by: me };
+  try { await store.putItem(t); allItems.set(id, t); rebuild() } catch (e) { console.warn(e) }
+}
+function rebuild() {
+  const g = [], i = [];
+  for (const x of allItems.values()) if (!x.deleted && x.y === year) (x.kind === "i" ? i : g).push(x);
+  data.g = g.sort(byDate); data.i = i.sort(byDate); render();
+}
+
+/* ---------- capture buttons ---------- */
+let usedVoice = false;
+async function go() {
+  const t = $("#txt").value.trim(); if (!t) { $("#txt").focus(); status("Type or say what you spent or what came in."); return }
+  const items = await parseText(t);
+  if (!items.length) { status('I couldn\'t find an amount. Try: "Spent $50 at Whole Foods".'); return }
+  status(""); showReview(items.map(i => ({ ...i, src: "texto" })));
+}
+$("#go").onclick = go;
+$("#txt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go() } });
+$("#manual").onclick = () => { status(""); showReview([{ kind: "g", amount: "", merchant: "", cat: "otros", date: todayStr(), note: "", src: "manual" }]) };
+$("#mic").onclick = () => { $("#micHint").hidden = false; $("#txt").focus() };
+$("#cam").onclick = () => $("#file").click();
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  status("Reading your receipt… one moment."); let url = null;
+  try { url = await shrink(f) } catch { status("Couldn't open that photo."); return }
+  let items = []; let extra = {};
+  try { status("Reading your receipt… 0%"); const r = await parseReceipt(url, p => status(`Reading your receipt… ${Math.round(p * 100)}%`)); items = r.items; extra = r } catch (err) { console.warn(err) }
+  if (!items.length) { status("I couldn't find the total. Type it below; the photo is saved anyway."); items = [{ kind: "g", amount: "", merchant: extra.merchant || "", cat: "otros", date: extra.date || todayStr(), note: "" }] } else status("Check the total before saving.");
+  showReview(items.map(i => ({ ...i, src: "foto" })), url);
+};
+
+/* ---------- lists, dialog, categories, family ---------- */
+["#recent", "#all"].forEach(s => $(s).addEventListener("click", e => { const li = e.target.closest("li[data-id]"); if (li) openEdit(li.dataset.k, li.dataset.id) }));
+document.querySelectorAll("#bars,#ibars").forEach(b => b.addEventListener("click", e => { const x = e.target.closest("[data-cat]"); if (!x) return; fKind = x.dataset.k; location.hash = "activity"; setTimeout(() => { render(); $("#fCat").value = x.dataset.cat; render() }, 0) }));
+$("#fKind").addEventListener("click", e => { if (e.target.dataset.k == null) return; fKind = e.target.dataset.k; $("#fCat").value = ""; render() });
+["#q", "#fCat", "#fMonth"].forEach(s => $(s).addEventListener("input", render));
+$("#yearSel").addEventListener("change", e => { year = +e.target.value; rebuild() });
+function openEdit(k, id) {
+  const x = data[k].find(e => e.id === id); if (!x) return; let nk = k;
+  const draw = () => {
+    $("#dlgBody").innerHTML = `<h2>Edit</h2><div class="item" style="border:0;padding:0"><label class="full">Type<span class="seg" id="eK"><button type="button" data-v="g" class="${nk === "g" ? "on" : ""}">Expense</button><button type="button" data-v="i" class="${nk === "i" ? "on" : ""}">Income</button></span></label>
+ <label>Amount ($)<input type="number" step="0.01" id="eA" value="${(x.cents / 100).toFixed(2)}"></label><label>Category<select id="eC">${catOptions(nk, nk === k ? catOf(k, x.cat).id : "otros")}</select></label>
+ <label>${nk === "i" ? "From where" : "Where / to whom"}<input id="eM" value="${esc(x.merchant)}"></label><label>Date<input type="date" id="eD" value="${esc(x.date)}"></label><label class="full">Note<input id="eN" value="${esc(x.note)}"></label></div>
+ <div id="eR"></div>
+ <div class="row"><button class="btn main" id="eS" type="button">Save</button><button class="btn" id="eX" type="button">Close</button><button class="btn warn" id="eDel" type="button" style="margin-left:auto">Delete</button></div>`;
+    if (x.receipt) { $("#eR").innerHTML = '<p class="muted">Loading receipt…</p>'; store.getReceipt(x.receipt).then(u => { const r = $("#eR"); if (!r) return; r.innerHTML = ""; if (u && u.startsWith("data:image/")) { const im = new Image(); im.src = u; im.alt = "Recibo"; r.append(im) } }).catch(() => { }) }
+    $("#eK").onclick = ev => { if (ev.target.dataset.v && ev.target.dataset.v !== nk) { nk = ev.target.dataset.v; draw() } };
+    $("#eX").onclick = () => $("#dlg").close();
+    $("#eS").onclick = async () => {
+      const a = parseFloat($("#eA").value); if (!a || !isFinite(a)) return; const { id: _, ...rest } = x;
+      const d = { ...rest, cents: Math.round(a * 100), cat: $("#eC").value, merchant: $("#eM").value.trim(), date: $("#eD").value || x.date, note: $("#eN").value.trim() };
+      if (nk === k) await saveItem(k, d, x.id); else if (await saveItem(nk, d, x.id)) await removeItem(k, x.id); $("#dlg").close();
+    };
+    $("#eDel").onclick = async () => { $("#dlg").close(); const { id: _, ...rest } = x; await removeItem(k, x.id); toast("Deleted", () => saveItem(k, rest, x.id)) };
+  };
+  draw(); $("#dlg").showModal();
+}
+let tt; function toast(t, undo) { $("#toastT").textContent = t; $("#toastB").hidden = !undo; $("#toast").classList.add("show"); $("#toastB").onclick = () => { undo && undo(); $("#toast").classList.remove("show") }; clearTimeout(tt); tt = setTimeout(() => $("#toast").classList.remove("show"), 6000) }
+$("#csv").onclick = async () => {
+  const rows = [["Date", "Type", "Where / from", "Category", "Amount", "Note"]].concat(filtered().map(e => [e.date, KN[e.kind], e.merchant, catOf(e.kind, e.cat).name, (e.cents / 100).toFixed(2), e.note]));
+  const t = rows.map(r => r.map(v => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(",")).join("\n");
+  try { await navigator.clipboard.writeText(t); toast("Copied. Paste it into Excel or Sheets.") } catch { toast("Couldn't copy.") }
+};
+let catTimer;
+function saveCats(now = true) {
+  if (now) render(); clearTimeout(catTimer);
+  catTimer = setTimeout(() => { settingsUpdated = new Date().toISOString(); store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, updated: settingsUpdated }).catch(() => status("Couldn't save the categories.")) }, now ? 0 : 600);
+}
+document.querySelectorAll("[id^=catList-]").forEach(el => {
+  el.addEventListener("input", e => { const r = e.target.closest(".cr"); if (!r || !e.target.dataset.f) return; cats[r.dataset.k][+r.dataset.i][e.target.dataset.f] = e.target.value; saveCats(false) });
+  el.addEventListener("click", e => {
+    const r = e.target.closest(".cr"); if (!r) return; const L = cats[r.dataset.k], c = L[+r.dataset.i];
+    if (e.target.dataset.act === "color") { c.color = COLORS[(COLORS.indexOf(c.color) + 1) % COLORS.length]; saveCats() }
+    if (e.target.dataset.act === "del") { L.splice(+r.dataset.i, 1); saveCats() }
+  });
+});
+document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
+  const k = b.dataset.add, inp = $("#newCat-" + k), n = inp.value.trim(); if (!n) return;
+  let id = n.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cat"; while (cats[k].some(c => c.id === id)) id += "-2";
+  const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, { id, name: n, hint: "", color: COLORS[cats[k].length % COLORS.length] }); inp.value = ""; saveCats();
+});
+/* ---------- Simplifi import ---------- */
+let sfData = [], sfOver = {};
+const hasCat = r => r.cat && r.cat !== "NA" && r.cat !== "Uncategorized";
+const sfCatOf = r => { const d = sfDefault(r.cat, r.payee, r.excl); return hasCat(r) && d && (r.cat in sfOver) ? sfOver[r.cat] : d };
+$("#impPick").onclick = () => $("#impFile").click();
+$("#impFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { sfData = sfRows(await f.text()); sfOver = {}; drawImport() } catch { $("#impStatus").textContent = "I didn't recognize that file. It should be the Simplifi transactions CSV."; $("#impStatus").classList.add("show") }
+};
+function drawImport() {
+  const kept = sfData.filter(sfCatOf), skip = sfData.length - kept.length;
+  const st = $("#impStatus"); st.classList.add("show");
+  const nI = kept.filter(r => sfCatOf(r).startsWith("i:")).length;
+  st.textContent = `Found ${sfData.length} transactions. I'll bring in ${kept.length - nI} expenses and ${nI} income entries. I'm leaving out ${skip} that are card payments, transfers between your accounts, investments and the house sale. Refunds come in as negatives.`;
+  const groups = {}; kept.forEach(r => {
+    const key = sfCatOf(r), [k, id] = key.split(":"); const g = (groups[key] = groups[key] || { k, id, tot: 0, n: 0, subs: {} }); const v = k === "g" ? -r.amt : r.amt; g.tot += v; g.n++;
+    const sk = hasCat(r) ? r.cat : ""; const s = (g.subs[sk] = g.subs[sk] || { n: 0, tot: 0 }); s.n++; s.tot += v;
+  });
+  const opts = sel => ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}" ${k + ":" + c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("") + `<option value="">Don't import</option>`;
+  const block = (k, title) => `<h3 style="margin:18px 0 4px">${title}</h3>` + Object.entries(groups).filter(([, g]) => g.k === k).sort((a, b) => b[1].tot - a[1].tot).map(([key, g]) => {
+    const c = catOf(k, g.id);
+    return `<details data-key="${esc(key)}"><summary><span class="dot" style="background:${esc(c.color)}"></span><span class="t">${esc(c.name)} <span class="muted">· ${g.n}</span></span><span class="amt${k === "i" ? " inc" : ""}">${money(Math.round(g.tot * 100))}</span></summary>` +
+      Object.entries(g.subs).sort((a, b) => b[1].tot - a[1].tot).map(([sc, s]) => `<div class="sub"><span>${sc ? esc(sc.replace(/:/g, " › ")) : "<i>No Simplifi category (matched by store)</i>"} <span class="muted">· ${s.n}</span></span><span class="amt">${money(Math.round(s.tot * 100))}</span>${sc ? `<select data-sf="${esc(sc)}" aria-label="New category">${opts(key)}</select>` : "<span></span>"}</div>`).join("") + `</details>`;
+  }).join("");
+  $("#impOut").innerHTML = `<div class="imp">${block("g", "Expenses")}${block("i", "Income")}</div>
+  <p class="muted">Open each category to see what it brings from Simplifi. If something looks wrong, change it in the menu on the right.</p>
+  <div class="row"><button class="btn main" id="impGo" type="button">Import ${kept.length} entries</button></div><div class="prog" hidden><i></i></div>`;
+}
+$("#impOut").addEventListener("change", e => {
+  const k = e.target.dataset.sf; if (k == null) return; sfOver[k] = e.target.value || null;
+  const open = [...document.querySelectorAll(".imp details[open]")].map(d => d.dataset.key); drawImport();
+  document.querySelectorAll(".imp details").forEach(d => { if (open.includes(d.dataset.key)) d.open = true });
+});
+$("#impOut").addEventListener("click", async e => {
+  if (e.target.id !== "impGo") return;
+  const btn = e.target; btn.disabled = true; const bar = $(".prog"); bar.hidden = false;
+  let changed = false; for (const k of ["g", "i"]) { const ids = new Set(cats[k].map(c => c.id)); const miss = DEF[k].filter(c => !ids.has(c.id)); if (miss.length) { changed = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } }
+  if (changed) saveCats();
+  const now = new Date().toISOString();
+  const todo = sfData.filter(sfCatOf).map(r => {
+    const [k, cat] = sfCatOf(r).split(":"); const parts = r.cat.split(":"); const refund = k === "g" ? r.amt > 0 : r.amt < 0;
+    return [k, r.id, { cents: Math.round((k === "g" ? -r.amt : r.amt) * 100), merchant: r.payee, cat, date: r.date, y: +r.date.slice(0, 4), kind: k, note: [refund ? (k === "g" ? "Refund" : "Reversal") : "", parts.length > 1 ? parts.slice(1).join(" · ") : (hasCat(r) ? r.cat : ""), r.notes].filter(Boolean).join(" · "), receipt: null, src: "simplifi", sfCat: r.cat, account: r.acc, by: me, deleted: false, created: now, updated: now }];
+  });
+  try {
+    const items = todo.map(([, id, d]) => ({ ...d, id })).filter(x => !allItems.has(x.id)); // never overwrite what already exists (edits or deletions)
+    if (!items.length) { btn.textContent = "Everything was already imported."; btn.disabled = false; return }
+    for (let i = 0; i < items.length; i += 300) { const chunk = items.slice(i, i + 300); await store.putItems(chunk); chunk.forEach(x => allItems.set(x.id, x)); const done = Math.min(items.length, i + 300); bar.firstChild.style.width = (done / items.length * 100) + "%"; btn.textContent = `Saving… ${done} of ${items.length}` }
+    rebuild();
+    btn.textContent = "Done! Everything imported."; $("#impStatus").textContent = `Imported ${items.length} entries from Simplifi. You can see them in Summary and Activity.`;
+  } catch (err) { console.warn(err); btn.textContent = "Something failed. Tap again to retry (nothing is duplicated)." }
+  btn.disabled = false;
+});
+
+/* ---------- share (sync by file) ---------- */
+async function buildExport(withPhotos) {
+  const items = [...allItems.values()];
+  let receipts = [];
+  if (withPhotos) { const used = new Set(items.filter(x => x.receipt && !x.deleted).map(x => x.receipt)); receipts = (await store.allReceipts()).filter(r => used.has(r.id)) }
+  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, updated: settingsUpdated }, items, receipts };
+}
+$("#shareBtn").onclick = async () => {
+  const btn = $("#shareBtn"); btn.disabled = true;
+  const sst = $("#shareStatus"); sst.classList.add("show"); sst.textContent = "Preparing the file…";
+  try {
+    const json = JSON.stringify(await buildExport($("#withPhotos").checked));
+    const name = `my-expenses-from-${me}-${todayStr()}.json`;
+    let file = new File([json], name, { type: "application/json" });
+    let shared = false;
+    if (navigator.canShare) {
+      if (!navigator.canShare({ files: [file] })) file = new File([json], name.replace(".json", ".txt"), { type: "text/plain" });
+      if (navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: "My Expenses", text: `My Expenses data from ${me}` }); shared = true }
+        catch (e) { if (e.name === "AbortError") { sst.textContent = "Not sent."; btn.disabled = false; return } }
+      }
+    }
+    if (!shared) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000) }
+    syncMeta.sent = new Date().toISOString(); await store.setMeta("sync", syncMeta);
+    sst.textContent = shared ? `Done. Now ${other()} taps "Receive file" and picks it.` : `Saved "${file.name}" to Downloads. Send it to ${other()} with Quick Share or WhatsApp.`;
+    render();
+  } catch (e) { console.warn(e); sst.textContent = "Couldn't prepare the file." }
+  btn.disabled = false;
+};
+$("#recvBtn").onclick = () => $("#recvFile").click();
+$("#recvFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const sst = $("#shareStatus"); sst.classList.add("show"); sst.textContent = "Merging the data…";
+  let p; try { p = JSON.parse(await f.text()) } catch { sst.textContent = "That file isn't from My Expenses."; return }
+  if (!p || p.app !== "misgastos" || !Array.isArray(p.items)) { sst.textContent = "That file isn't from My Expenses."; return }
+  const r = await mergeIn(p);
+  sst.textContent = `Done! From ${p.from || "the other person"}: ${r.added} new, ${r.updated} updated, ${r.removed} deleted${r.photos ? `, ${r.photos} photos` : ""}.` + (r.added + r.updated + r.removed === 0 ? " You were already in sync." : "");
+};
+const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#8c8c7a";
+async function mergeIn(p) {
+  let added = 0, updated = 0, removed = 0, photos = 0; const changed = [];
+  for (const x of p.items) {
+    if (!x || typeof x.id !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(x.date || "") || !["g", "i"].includes(x.kind)) continue;
+    const cur = allItems.get(x.id);
+    if (!cur) { if (!x.deleted) added++; changed.push(x) }
+    else if (String(x.updated) > String(cur.updated)) { if (x.deleted && !cur.deleted) removed++; else if (!x.deleted) updated++; changed.push(x) }
+  }
+  const clean = changed.map(x => { const o = { id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat); if (x.account) o.account = String(x.account); return o });
+  await store.putItems(clean); clean.forEach(x => allItems.set(x.id, x));
+  if (Array.isArray(p.receipts) && p.receipts.length) {
+    const have = new Set(await store.receiptIds());
+    const nw = p.receipts.filter(r => r && typeof r.id === "string" && !have.has(r.id) && /^data:image\/(jpeg|png|webp);base64,/.test(r.data || ""));
+    if (nw.length) { await store.putReceipts(nw.map(r => ({ id: r.id, data: r.data }))); photos = nw.length }
+  }
+  const st = p.settings;
+  if (st && String(st.updated || "") > String(settingsUpdated || "") && Array.isArray(st.categories) && Array.isArray(st.incomeCats)) {
+    const ok = c => c && typeof c.id === "string" && typeof c.name === "string";
+    const conv = c => ({ id: c.id, name: c.name, hint: String(c.hint || ""), color: okColor(c.color) });
+    cats.g = st.categories.filter(ok).map(conv); cats.i = st.incomeCats.filter(ok).map(conv);
+    settingsUpdated = String(st.updated); await store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, updated: settingsUpdated });
+  }
+  syncMeta.recv = new Date().toISOString(); await store.setMeta("sync", syncMeta);
+  rebuild();
+  return { added, updated, removed, photos };
+}
+
+/* ---------- startup ---------- */
+function showApp(on) { document.querySelectorAll("#app > section").forEach(x => x.style.display = on ? "" : "none"); $("#hello").hidden = on }
+async function setMe(name) { me = name.trim().slice(0, 30); if (!me) return; await store.setMeta("me", me); showApp(true); rebuild(); route() }
+document.querySelectorAll("[data-me]").forEach(b => b.onclick = () => setMe(b.dataset.me));
+$("#meOtherBtn").onclick = () => setMe($("#meOther").value);
+$("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
+(async () => {
+  try {
+    deviceId = await store.getMeta("device"); if (!deviceId) { deviceId = Math.random().toString(36).slice(2, 10); await store.setMeta("device", deviceId) }
+    const st = await store.getMeta("settings");
+    if (st && Array.isArray(st.categories) && st.categories.length) { cats.g = st.categories; if (Array.isArray(st.incomeCats) && st.incomeCats.length) cats.i = st.incomeCats; settingsUpdated = st.updated || "" }
+    syncMeta = (await store.getMeta("sync")) || {};
+    for (const x of await store.allItems()) allItems.set(x.id, x);
+    me = await store.getMeta("me");
+  } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
+  if (!me) showApp(false);
+  rebuild(); route();
+  store.persist();
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => { });
+})();
