@@ -1,6 +1,6 @@
 {
-  "name": "My Expenses",
-  "short_name": "My Expenses",
+  "name": "Spendosaurus",
+  "short_name": "Spendo",
   "description": "Our expense and income notebook",
   "lang": "en",
   "start_url": "./",

@@ -1,4 +1,4 @@
-// My Expenses — main app
+// Spendosaurus — main app
 import { store } from "./store.js";
 import { ocr, parseReceiptText } from "./receipt.js";
 import { sfDefault, sfRows } from "./simplifi.js";
@@ -193,7 +193,7 @@ $("#review").addEventListener("click", async e => {
     let n = 0;
     for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto" }); n++ }
     const la = ok[ok.length - 1].account || ""; if (la !== lastAcc) { lastAcc = la; store.setMeta("lastAcc", la).catch(() => { }) }
-    pending = []; pendingReceipt = null; drawReview(); $("#txt").value = ""; status(n > 1 ? `Done! Saved ${n} entries.` : "Done! Saved."); setTimeout(() => status(""), 3500);
+    pending = []; pendingReceipt = null; drawReview(); $("#txt").value = ""; status(n > 1 ? `Rawr! Saved ${n} entries.` : "Rawr! Saved."); gulp(); setTimeout(() => status(""), 3500);
   }
 });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + (deviceId || "").slice(0, 4);
@@ -228,10 +228,10 @@ $("#mic").onclick = () => { $("#micHint").hidden = false; $("#txt").focus() };
 $("#cam").onclick = () => $("#file").click();
 $("#file").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  status("Reading your receipt… one moment."); let url = null;
+  status("Nom nom… reading your receipt."); let url = null;
   try { url = await shrink(f) } catch { status("Couldn't open that photo."); return }
   let items = []; let extra = {};
-  try { status("Reading your receipt… 0%"); const r = await parseReceipt(url, p => status(`Reading your receipt… ${Math.round(p * 100)}%`)); items = r.items; extra = r } catch (err) { console.warn(err) }
+  try { status("Nom nom… reading your receipt 0%"); const r = await parseReceipt(url, p => status(`Nom nom… reading your receipt ${Math.round(p * 100)}%`)); items = r.items; extra = r } catch (err) { console.warn(err) }
   if (!items.length) { status("I couldn't find the total. Type it below; the photo is saved anyway."); items = [{ kind: "g", amount: "", merchant: extra.merchant || "", cat: "otros", date: extra.date || todayStr(), note: "" }] } else status("Check the total before saving.");
   showReview(items.map(i => ({ ...i, src: "foto" })), url);
 };
@@ -262,6 +262,7 @@ function openEdit(k, id) {
   };
   draw(); $("#dlg").showModal();
 }
+function gulp() { const g = $("#gulp"); if (!g) return; g.classList.remove("play"); void g.offsetWidth; g.classList.add("play") }
 let tt; function toast(t, undo) { $("#toastT").textContent = t; $("#toastB").hidden = !undo; $("#toast").classList.add("show"); $("#toastB").onclick = () => { undo && undo(); $("#toast").classList.remove("show") }; clearTimeout(tt); tt = setTimeout(() => $("#toast").classList.remove("show"), 6000) }
 $("#csv").onclick = async () => {
   const rows = [["Date", "Type", "Where / from", "Category", "Amount", "Account", "Note"]].concat(filtered().map(e => [e.date, KN[e.kind], e.merchant, catOf(e.kind, e.cat).name, (e.cents / 100).toFixed(2), accName(e.account), e.note]));
@@ -360,7 +361,7 @@ $("#shareBtn").onclick = async () => {
     if (navigator.canShare) {
       if (!navigator.canShare({ files: [file] })) file = new File([json], name.replace(".json", ".txt"), { type: "text/plain" });
       if (navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: "My Expenses", text: `My Expenses data from ${me}` }); shared = true }
+        try { await navigator.share({ files: [file], title: "Spendosaurus", text: `Spendosaurus data from ${me}` }); shared = true }
         catch (e) { if (e.name === "AbortError") { sst.textContent = "Not sent."; btn.disabled = false; return } }
       }
     }
@@ -375,8 +376,8 @@ $("#recvBtn").onclick = () => $("#recvFile").click();
 $("#recvFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   const sst = $("#shareStatus"); sst.classList.add("show"); sst.textContent = "Merging the data…";
-  let p; try { p = JSON.parse(await f.text()) } catch { sst.textContent = "That file isn't from My Expenses."; return }
-  if (!p || p.app !== "misgastos" || !Array.isArray(p.items)) { sst.textContent = "That file isn't from My Expenses."; return }
+  let p; try { p = JSON.parse(await f.text()) } catch { sst.textContent = "That file isn't from Spendosaurus."; return }
+  if (!p || p.app !== "misgastos" || !Array.isArray(p.items)) { sst.textContent = "That file isn't from Spendosaurus."; return }
   const r = await mergeIn(p);
   sst.textContent = `Done! From ${p.from || "the other person"}: ${r.added} new, ${r.updated} updated, ${r.removed} deleted${r.photos ? `, ${r.photos} photos` : ""}.` + (r.added + r.updated + r.removed === 0 ? " You were already in sync." : "");
 };
