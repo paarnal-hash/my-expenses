@@ -162,3 +162,5 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .pill{background:#fb923c;color:#3a1500;font-weight:800;font-size:13px;border-radius:99px;padding:4px 10px}
 .neg{color:#ff8a8a}
 .big.q>div{grid-column:auto!important}
+.acc .bal{font-size:14px;margin-top:3px}.acc .bal b{color:var(--ink)}.acc .bedit{margin-top:8px}
+.acc .bal b,.acc .bal button{display:inline!important}.acc .bal{display:block}

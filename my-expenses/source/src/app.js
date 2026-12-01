@@ -69,6 +69,10 @@ function bars(k, list) {
   const s = Object.entries(by).sort((a, b) => b[1] - a[1]); const max = Math.max(...s.map(x => x[1]), 1);
   return s.map(([id, v]) => { const c = catOf(k, id); return `<button class="bar" data-cat="${esc(id)}" data-k="${k}" type="button"><span class="nm"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, v) / max * 100)}%;background:${esc(c.color)}"></span></span><span class="amt">${money(v)}</span></button>` }).join("") || '<p class="muted">Nothing yet this year.</p>';
 }
+let balances = {}, balEdit = "";
+const BAL_NOTE = { "Fidelity Cash Management": "Only the cash held in the money market (core). CDs and other invested money don't count." };
+const fmtAsOf = d => d ? `${MES[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}` : "";
+function cashNow() { let c = 0, sv = 0, last = ""; for (const [a, b] of Object.entries(balances)) { const f = accInfo(a); if (f.closed || f.t === "card") continue; if (f.t === "save") sv += b.cents; else c += b.cents; if (b.asOf > last) last = b.asOf } return { c, sv, last } }
 const ACC_INFO = {
   "Fidelity Cash Management": { t: "bank", own: "Joint", note: "Paychecks, rent, utilities" },
   "DCU Free Checking": { t: "bank", own: "Pete", note: "Mami's transfers arrive here" },
@@ -92,9 +96,13 @@ function renderAccounts(G, I) {
   const fmtD = d => d ? MES[+d.slice(5, 7) - 1] + " " + +d.slice(8, 10) + (d.slice(0, 4) != String(new Date().getFullYear()) ? ", " + d.slice(0, 4) : "") : "";
   const li = a => { const f = accInfo(a), r = st[a], y = yr[a] || { i: 0, g: 0 };
     const sub = [f.own, f.note, r.n ? `${r.n} ${r.n === 1 ? "entry" : "entries"} · last ${fmtD(r.last)}` : "No entries yet"].filter(Boolean).join(" · ");
-    return `<li class="acc t-${f.t}${f.closed ? " closed" : ""}" data-acc="${esc(a)}"><span class="ai"><svg viewBox="0 0 24 24" aria-hidden="true">${ACC_ICON[f.t]}</svg></span><span class="t"><b>${esc(a)}</b><span class="muted">${esc(sub)}</span></span><span class="aa">${y.i ? `<b class="inc">+${money(y.i)}</b>` : ""}${y.g > 0 ? `<b>−${money(y.g)}</b>` : y.g < 0 ? `<b class="inc">+${money(-y.g)} back</b>` : ""}${!y.i && !y.g ? '<span class="muted">–</span>' : ""}</span></li>` };
+    const bal = balances[a], canBal = f.t !== "card" && !f.closed;
+    const balTxt = canBal ? `<span class="bal">${bal ? `Balance <b>${money(bal.cents)}</b> · ${fmtAsOf(bal.asOf)}` : "No balance yet"} <button class="linkbtn" data-bal="${esc(a)}" type="button">${bal ? "update" : "add"}</button></span>${BAL_NOTE[a] && bal ? `<span class="muted small">${esc(BAL_NOTE[a])}</span>` : ""}` : "";
+    const balEd = balEdit === a ? `<span class="bedit" style="width:100%"><input type="number" step="0.01" inputmode="decimal" value="${bal ? (bal.cents / 100).toFixed(2) : ""}" placeholder="Balance today" aria-label="Balance"><button class="btn main" data-balsave="${esc(a)}" type="button">Save</button></span>` : "";
+    return `<li class="acc t-${f.t}${f.closed ? " closed" : ""}" data-acc="${esc(a)}"><span class="ai"><svg viewBox="0 0 24 24" aria-hidden="true">${ACC_ICON[f.t]}</svg></span><span class="t"><b>${esc(a)}</b><span class="muted">${esc(sub)}</span>${balTxt}${balEd}</span><span class="aa">${y.i ? `<b class="inc">+${money(y.i)}</b>` : ""}${y.g > 0 ? `<b>−${money(y.g)}</b>` : y.g < 0 ? `<b class="inc">+${money(-y.g)} back</b>` : ""}${!y.i && !y.g ? '<span class="muted">–</span>' : ""}</span></li>` };
   let h = ""; for (const [t, label] of ACC_GROUPS) { const L = open.filter(a => accInfo(a).t === t).sort((a, b) => st[b].n - st[a].n); if (L.length) h += `<h3 class="ag">${label}</h3><ul class="list accs">${L.map(li).join("")}</ul>` }
   if (closed.length) h += `<h3 class="ag">Closed</h3><ul class="list accs">${closed.map(li).join("")}</ul>`;
+  const cn = cashNow(); $("#accCash").innerHTML = cn.last ? `<div class="big"><div><span class="muted">Cash you can use</span><b class="inc">${money(cn.c)}</b><span class="muted small">Checking + money market · ${fmtAsOf(cn.last)}</span></div><div><span class="muted">Savings</span><b>${money(cn.sv)}</b></div></div>` : "";
   $("#accGroups").innerHTML = h || '<p class="muted">No accounts yet.</p>';
 }
 const MAMI_LBL = [[/insur|seguro|commonwealth/i, "Health insurance"], [/pharm|medic/i, "Pharmacy & medicines"], [/co-?pay|doctor/i, "Doctor co-payments"], [/furnit|bedroom/i, "Furniture & bedroom"], [/gift/i, "Gifts"], [/cloth|shoe/i, "Clothes & shoes"], [/air|flight|jetblue|pasaje/i, "Travel"], [/real id|ship|mail/i, "Errands & paperwork"]];
@@ -331,7 +339,11 @@ document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
 });
 $("#addAcc").onclick = () => { const n = $("#newAcc").value.trim().slice(0, 60); if (!n) return; if (!accounts.includes(n)) accounts.push(n); $("#newAcc").value = ""; saveCats() };
 $("#mSee").onclick = () => { fKind = ""; $("#fMonth").value = ""; $("#q").value = ""; $("#fAcc").value = ""; location.hash = "activity"; setTimeout(() => { render(); $("#fCat").value = "any:mami"; render() }, 0); scrollTo(0, 0) };
-$("#accGroups").addEventListener("click", e => { const x = e.target.closest("[data-acc]"); if (!x) return; fKind = ""; $("#fCat").value = ""; $("#fMonth").value = ""; $("#q").value = ""; $("#fAcc").value = x.dataset.acc; location.hash = "activity"; scrollTo(0, 0) });
+$("#accGroups").addEventListener("click", e => {
+  if (e.target.dataset.bal) { balEdit = balEdit === e.target.dataset.bal ? "" : e.target.dataset.bal; render(); return }
+  if (e.target.dataset.balsave) { const a = e.target.dataset.balsave, v = Math.round(parseFloat(e.target.parentNode.querySelector("input").value) * 100); if (!isNaN(v)) { const n = new Date(); balances[a] = { cents: v, asOf: new Date(n.getTime() - n.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), updated: n.toISOString() }; store.setMeta("balances", balances).catch(() => { }) } balEdit = ""; render(); return }
+  if (e.target.closest(".bedit")) return;
+  const x = e.target.closest("[data-acc]"); if (!x) return; fKind = ""; $("#fCat").value = ""; $("#fMonth").value = ""; $("#q").value = ""; $("#fAcc").value = x.dataset.acc; location.hash = "activity"; scrollTo(0, 0) });
 $("#accList").addEventListener("click", e => { const a = e.target.dataset.delacc; if (!a) return; accounts = accounts.filter(x => x !== a); saveCats() });
 
 /* ---------- Simplifi import ---------- */
@@ -482,6 +494,7 @@ function renderBudget() {
   const msg = mSpent > mInc ? `You're over this month's income by ${money(mSpent - mInc)}.` : mSpent > mExp ? `Careful: you've spent more than planned, but you're still ${money(left)} under your income.` : tone === "warn" ? `Careful: spending is going faster than the month.` : B.cur ? `You're on track. You can still spend ${money(left)} this month.` : `This month stayed within the plan.`;
   $("#bTop").innerHTML = `<div class="bstat ${tone}">${esc(msg)}</div>
   <div class="big"><div><span class="muted">Income this month</span><b class="inc">${money(mInc)}</b><span class="muted small">${nPay} paychecks · ${money(mGot)} received${mExtra ? ` · +${money(mExtra)} bonus` : ""}</span></div><div><span class="muted">Most you can spend</span><b>${money(mInc)}</b><span class="muted small">Plan: ${money(mExp)} · saves ${money(mInc - mExp)}</span></div><div><span class="muted">Spent so far</span><b>${money(mSpent)}</b><span class="muted small">${money(Math.max(0, left))} left to spend</span></div></div>
+  ${(() => { const cn = cashNow(); return cn.last ? `<p class="small" style="margin:0 0 8px"><span class="muted">Cash in the bank right now:</span> <b class="inc">${money(cn.c)}</b> <span class="muted">(checking + money market, ${fmtAsOf(cn.last)}; invested money not counted)</span></p>` : "" })()}
   <div class="track big-track"><span class="fill ${tone}" style="width:${Math.min(100, pct * 100)}%"></span>${B.cur ? `<span class="pace" style="left:${B.dnow / B.last * 100}%" title="Today"></span>` : ""}</div>`;
   $("#bQs").innerHTML = B.Q.map(Qd => {
     const lft = Qd.planInc - Qd.spent, t = Qd.spent > Qd.planInc ? "bad" : Qd.spent > Qd.planExp ? "warn" : "ok";
@@ -524,7 +537,7 @@ async function buildExport(withPhotos) {
   const items = [...allItems.values()];
   let receipts = [];
   if (withPhotos) { const used = new Set(items.filter(x => x.receipt && !x.deleted).map(x => x.receipt)); receipts = (await store.allReceipts()).filter(r => used.has(r.id)) }
-  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, budget, items, receipts };
+  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, budget, balances, items, receipts };
 }
 $("#shareBtn").onclick = async () => {
   const btn = $("#shareBtn"); btn.disabled = true;
@@ -575,6 +588,7 @@ async function mergeIn(p) {
     if (nw.length) { await store.putReceipts(nw.map(r => ({ id: r.id, data: r.data }))); photos = nw.length }
   }
   if (p.budget && Array.isArray(p.budget.lines) && p.budget.lines.length && String(p.budget.updated || "") > String(budget.updated || "")) { budget = { lines: p.budget.lines.filter(l => l && typeof l.id === "string" && ["inc", "bill", "var", "pay", "extra"].includes(l.t)).map(l => ({ anchor: l.anchor ? String(l.anchor).slice(0, 10) : undefined, id: l.id, q: +l.q === 2 ? 2 : 1, t: l.t, name: String(l.name || "").slice(0, 80), amt: Math.round(+l.amt || 0), day: +l.day || 1, re: l.re ? String(l.re).slice(0, 200) : undefined, cats: Array.isArray(l.cats) ? l.cats.map(String) : undefined, min: l.min != null ? +l.min : undefined, max: l.max != null ? +l.max : undefined })), updated: String(p.budget.updated) }; await store.setMeta("budget", budget) }
+  if (p.balances && typeof p.balances === "object") { let ch = false; for (const [a, b] of Object.entries(p.balances)) { if (!b || typeof b.cents !== "number" || !/^\d{4}-\d{2}-\d{2}$/.test(b.asOf || "")) continue; const c = balances[a]; if (!c || String(b.updated || "") > String(c.updated || "")) { balances[String(a).slice(0, 80)] = { cents: Math.round(b.cents), asOf: b.asOf, updated: String(b.updated || "") }; ch = true } } if (ch) await store.setMeta("balances", balances) }
   const st = p.settings;
   if (st && String(st.updated || "") > String(settingsUpdated || "") && Array.isArray(st.categories) && Array.isArray(st.incomeCats)) {
     const ok = c => c && typeof c.id === "string" && typeof c.name === "string";
@@ -603,6 +617,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     syncMeta = (await store.getMeta("sync")) || {};
     for (const x of await store.allItems()) allItems.set(x.id, x);
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length) budget = bd }
+    balances = (await store.getMeta("balances")) || {};
     ensureCats();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
