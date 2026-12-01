@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>My Expenses</title>
+<meta name="theme-color" content="#e3ecec">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top" id="topbar">
+  <div class="toprow"><h1>My Expenses</h1><div class="who" id="who"></div></div>
+  <div class="stats">
+    <div><b id="sMonth">$0</b><span id="sMonthL">spent this month</span></div>
+    <div><b id="sOut">$0</b><span id="sOutL">spent this year</span></div>
+    <div><b id="sIn">$0</b><span id="sInL">came in this year</span></div>
+    <div id="sNetW"><b id="sNet">$0</b><span id="sNetL">left over</span></div>
+  </div>
+  <nav>
+    <a href="#add" data-v="add">Add</a>
+    <a href="#summary" data-v="summary">Summary</a>
+    <a href="#activity" data-v="activity">Activity</a>
+    <a href="#share" data-v="share">Share</a>
+    <a href="#settings" data-v="settings">Settings</a>
+  </nav>
+</header>
+<main id="app">
+<div class="note" id="note"></div>
+<div class="warnbar" id="syncNag" hidden></div>
+<div class="card" id="hello" hidden>
+  <h2>Hi! Who uses this phone?</h2>
+  <p class="muted">So we know who added each entry when you share your data.</p>
+  <div class="who2"><button class="btn main" type="button" data-me="Ana">I'm Ana</button><button class="btn main" type="button" data-me="Pete">I'm Pete</button></div>
+  <div class="row"><input id="meOther" placeholder="Another name" style="flex:1;min-width:160px"><button class="btn" type="button" id="meOtherBtn">Done</button></div>
+</div>
+
+<section id="v-add">
+  <div class="card">
+    <h2>What did you spend, or what came in?</h2>
+    <p class="muted" style="margin:0 0 12px">Say it, type it, or snap a photo of the receipt. For example: <i>"Spent $50 at Whole Foods"</i> or <i>"Mami gave us $500"</i>.</p>
+    <textarea id="txt" placeholder="Spent $50 at Whole Foods and $25 on wine at Total Wine"></textarea>
+    <div class="big3">
+      <button class="b-mic" id="mic" type="button"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micL">Speak</span></button>
+      <button class="b-cam" id="cam" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="camL">Receipt photo</span></button>
+      <button class="b-go" id="go" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>Done</button>
+    </div>
+    <input type="file" id="file" accept="image/*" capture="environment" hidden>
+    <button class="linkbtn" id="manual" type="button">or enter it by hand</button>
+    <p class="hintbox" id="micHint" hidden>Tap the <b>microphone on your keyboard</b> and say, for example, "Spent 50 dollars at Whole Foods". Then tap <b>Done</b>.</p>
+    <div class="status" id="status"></div>
+    <div id="review"></div>
+  </div>
+  <div class="card">
+    <h2>Recently added</h2>
+    <ul class="list" id="recent"></ul>
+  </div>
+</section>
+
+<section id="v-share" hidden>
+  <div class="card">
+    <h2>Share with <span class="otherName">Pete</span></h2>
+    <p class="muted">Your data lives only on your phones. To see the same thing, pass each other a file: you send it with <b>Quick Share</b> or WhatsApp, and <span class="otherName">Pete</span> opens it with "Receive". New entries and edits from both of you are merged; nothing is duplicated.</p>
+    <button class="bigbtn main" id="shareBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg>Send my data</button>
+    <label class="check"><input type="checkbox" id="withPhotos" checked> Include receipt photos</label>
+    <div style="height:14px"></div>
+    <button class="bigbtn soft" id="recvBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V3M7 10l5 5 5-5M5 14v6h14v-6"/></svg>Receive file from <span class="otherName">Pete</span></button>
+    <input type="file" id="recvFile" hidden>
+    <div class="status" id="shareStatus"></div>
+  </div>
+  <div class="card">
+    <h2>How to stay in sync</h2>
+    <ol style="margin:6px 0 0;padding-left:22px;line-height:1.7">
+      <li>Ana taps <b>Send my data</b> and sends it to Pete.</li>
+      <li>Pete taps <b>Receive file</b> and picks that file. Now Pete has everything.</li>
+      <li>Pete taps <b>Send my data</b> and sends it back to Ana.</li>
+      <li>Ana taps <b>Receive file</b>. Now you both see the same thing.</li>
+    </ol>
+    <p class="muted">That file is also your backup: if you lose your phone, receive it on the new one and you get everything back. Do it once a week.</p>
+    <p class="muted" id="syncInfo"></p>
+  </div>
+</section>
+
+<section id="v-summary" hidden>
+  <div class="card">
+    <div class="row" style="margin:0 0 4px;justify-content:space-between">
+      <h2 id="rTitle">Your year</h2>
+      <select id="yearSel" style="width:auto" aria-label="Year"></select>
+    </div>
+    <div class="big"><div><span class="muted">Came in</span><b class="inc" id="rIn"></b></div><div><span class="muted">Went out</span><b id="rOut"></b></div><div><span class="muted">Left over</span><b id="rNet"></b></div></div>
+    <h3 style="margin:0">Where the money went</h3>
+    <p class="muted" id="rSub" style="margin-top:2px"></p>
+    <div id="bars"></div>
+  </div>
+  <div class="card">
+    <h2>Where it came from</h2>
+    <div id="ibars"></div>
+  </div>
+  <div class="card">
+    <h2>Month by month</h2>
+    <div class="months" id="months"></div>
+    <div class="legend"><span><i class="dot" style="background:var(--teal2)"></i>Came in</span><span><i class="dot" style="background:var(--coral)"></i>Went out</span></div>
+  </div>
+</section>
+
+<section id="v-activity" hidden>
+  <div class="card">
+    <div class="row" style="margin:0;justify-content:space-between">
+      <h2 style="margin:0">Activity</h2>
+      <div class="seg" id="fKind"><button type="button" data-k="g" class="on">Expenses</button><button type="button" data-k="i">Income</button><button type="button" data-k="">All</button></div>
+    </div>
+    <div class="filters" style="margin-top:12px">
+      <input id="q" placeholder="Search (e.g. Whole Foods)" aria-label="Search">
+      <select id="fCat" aria-label="Category"></select>
+      <select id="fMonth" aria-label="Month"></select>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <b id="lTotal"></b>
+      <button class="btn" id="csv" type="button">Copy as table (CSV)</button>
+    </div>
+    <ul class="list" id="all"></ul>
+  </div>
+</section>
+
+<section id="v-settings" hidden>
+  <div class="card">
+    <h2>This phone</h2>
+    <p>Used by: <b id="meName"></b> <button class="linkbtn" id="meChange" type="button">change</button></p>
+    <p class="muted" id="storeInfo"></p>
+  </div>
+  <div class="card">
+    <h2>Bring in my Simplifi data</h2>
+    <p class="muted">Choose the CSV file you downloaded from Simplifi. First I show you how your expenses and income fit the new categories, and nothing is saved until you say so. Importing twice never duplicates anything.</p>
+    <div class="row"><button class="btn main" id="impPick" type="button">Choose CSV file</button><input type="file" id="impFile" hidden></div>
+    <div class="status" id="impStatus"></div>
+    <div id="impOut"></div>
+  </div>
+  <div class="card cats">
+    <h2>Expense categories</h2>
+    <p class="muted">Rename them or add your own. "Hints" help the app guess: type store names or words.</p>
+    <div id="catList-g"></div>
+    <div class="row"><input id="newCat-g" placeholder="New category (e.g. Pets)" style="flex:1;min-width:180px"><button class="btn main" data-add="g" type="button">Add</button></div>
+  </div>
+  <div class="card cats">
+    <h2>Income categories</h2>
+    <div id="catList-i"></div>
+    <div class="row"><input id="newCat-i" placeholder="New category (e.g. Rental income)" style="flex:1;min-width:180px"><button class="btn main" data-add="i" type="button">Add</button></div>
+  </div>
+
+</section>
+</main>
+
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<div class="toast" id="toast"><span id="toastT"></span><button id="toastB" type="button">Undo</button></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
