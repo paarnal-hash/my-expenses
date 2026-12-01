@@ -53,7 +53,7 @@ const sum = a => a.reduce((s, e) => s + (e.cents || 0), 0);
 const byDate = (a, b) => b.date.localeCompare(a.date) || String(b.created).localeCompare(String(a.created));
 
 /* ---------- views ---------- */
-const VIEWS = ["add", "summary", "accounts", "activity", "share", "settings"];
+const VIEWS = ["add", "summary", "budget", "accounts", "activity", "share", "settings"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "add";
   VIEWS.forEach(x => $("#v-" + x).hidden = x !== v); document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v)); render();
@@ -134,7 +134,7 @@ function render() {
   const fa = $("#fAcc").value; $("#fAcc").innerHTML = '<option value="">All accounts</option>' + allAccounts().map(a => `<option>${esc(a)}</option>`).join("") + '<option value="__none">No account</option>'; $("#fAcc").value = fa;
   const byAcc = {}; for (const e of [...G, ...I]) { const a = accName(e.account) || "No account"; const r = (byAcc[a] = byAcc[a] || { i: 0, g: 0, n: 0 }); r[e.kind] += e.cents; r.n++ }
   $("#accTable").innerHTML = Object.keys(byAcc).length ? `<table class="acct"><thead><tr><th>Account</th><th>Came in</th><th>Went out</th></tr></thead><tbody>` + Object.entries(byAcc).sort((a, b) => (b[1].g + b[1].i) - (a[1].g + a[1].i)).map(([a, r]) => `<tr><td>${esc(a)} <span class="muted">· ${r.n}</span></td><td class="inc">${r.i ? money(r.i) : "–"}</td><td>${r.g ? money(r.g) : "–"}</td></tr>`).join("") + `</tbody></table>` : '<p class="muted">Nothing yet this year.</p>';
-  renderAccounts(G, I); renderMami(G, I);
+  renderAccounts(G, I); renderMami(G, I); if (location.hash === "#budget") renderBudget();
   const cnt = {}; for (const x of allItems.values()) if (!x.deleted) { const a = accName(x.account); if (a) cnt[a] = (cnt[a] || 0) + 1 }
   $("#accList").innerHTML = allAccounts().filter(a => !cnt[a]).map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
   const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
@@ -387,12 +387,145 @@ $("#impOut").addEventListener("click", async e => {
   btn.disabled = false;
 });
 
+/* ---------- budget (two quincenas) ---------- */
+const BUD_DEF = [
+  // income
+  { id: "pay1", q: 1, t: "pay", name: "Pete's paychecks", amt: 521495, anchor: "2026-11-05", cats: ["salario"] },
+  { id: "bonus1", q: 1, t: "extra", name: "Bonuses (extra)", amt: 0, cats: ["bonos"] },
+  { id: "mami1", q: 1, t: "inc", name: "Mami", amt: 50000, day: 1, cats: ["mami"] },
+  { id: "oracle1", q: 1, t: "inc", name: "Oracle refund (internet)", amt: 5000, day: 2, re: "oracle", cats: ["otros"] },
+  { id: "pay2", q: 2, t: "pay", name: "Pete's paychecks", amt: 521495, anchor: "2026-11-05", cats: ["salario"] },
+  { id: "bonus2", q: 2, t: "extra", name: "Bonuses (extra)", amt: 0, cats: ["bonos"] },
+  { id: "mami2", q: 2, t: "inc", name: "Mami", amt: 50000, day: 16, cats: ["mami"] },
+  // bills, quincena 1
+  { id: "att", q: 1, t: "bill", name: "AT&T (Ana)", amt: 6495, day: 11, re: "at&t|at & t|att\\b" },
+  { id: "mini", q: 1, t: "bill", name: "Mini Cooper S", amt: 55172, day: 12, re: "bmw|mini", min: 50000, max: 60000 },
+  { id: "evers", q: 1, t: "bill", name: "Eversource (electricity)", amt: 40000, day: 14, re: "eversource" },
+  { id: "netflix", q: 1, t: "bill", name: "Netflix", amt: 1999, day: 14, re: "netflix" },
+  { id: "water", q: 1, t: "bill", name: "Avalon water (Conservice)", amt: 40000, day: 14, re: "conservice|avalon", cats: ["servicios"] },
+  { id: "spotify", q: 1, t: "bill", name: "Spotify", amt: 1383, day: 14, re: "spotify" },
+  { id: "gstore", q: 1, t: "bill", name: "Google storage (Ana)", amt: 211, day: 14, re: "google", max: 1000 },
+  { id: "bmw", q: 1, t: "bill", name: "BMW X3", amt: 92925, day: 15, re: "bmw", min: 85000, max: 100000 },
+  // bills, quincena 2
+  { id: "wash", q: 2, t: "bill", name: "Car washes (BMW + Mini)", amt: 6398, day: 16, re: "prestige" },
+  { id: "lemon", q: 2, t: "bill", name: "Lemonade (home insurance)", amt: 5142, day: 23, re: "lemonade" },
+  { id: "rent", q: 2, t: "bill", name: "Rent – Avalon Bear Hill", amt: 375100, day: 25, re: "avalon", cats: ["vivienda"] },
+  { id: "ngrid", q: 2, t: "bill", name: "National Grid (gas)", amt: 40000, day: 27, re: "national grid|ngrid" }
+];
+const VAR_DEF = [ // every quincena
+  { key: "food", name: "Food", amt: 160000, cats: ["super", "restaurantes"] },
+  { key: "gas", name: "Car gas", amt: 12500, re: "fuel|gasoline|speedway|shell|mobil|sunoco|exxon|citgo|gulf|costco gas|\\bbp\\b" },
+  { key: "ez", name: "Fast Lane / EZ Drive", amt: 2000, re: "fast ?lane|ez ?drive|e-?z ?pass|ezdrive" },
+  { key: "pharm", name: "Pharmacy", amt: 10000, re: "pharm|medicat|medicine|cvs|walgreens|cost plus|optum", cats: ["salud"] },
+  { key: "doc", name: "Doctor", amt: 9000, re: "doctor|co-?pay|pcp|mass gen|medical|med cntr|clinic", cats: ["salud"] },
+  { key: "hair", name: "Hair", amt: 5000, re: "hair|salon" },
+  { key: "park", name: "Parking", amt: 7500, re: "parking|prudential|garage" }
+];
+for (const q of [1, 2]) for (const v of VAR_DEF) BUD_DEF.push({ ...v, id: v.key + q, q, t: "var" });
+const RENEWALS = [
+  { name: "Liberty Mutual car insurance", amt: 119900, m: 6, d: 1 }, { name: "Club del Milagro (Cris Sorgi)", amt: 19900, m: 7, d: 15 },
+  { name: "Claude", amt: 21250, m: 7, d: 17 }, { name: "Amazon Prime", amt: 13900, m: 8, d: 7 }, { name: "Google One AI Pro 5TB", amt: 21249, m: 8, d: 26 },
+  { name: "Costco membership", amt: 13000, m: 9, d: 30 }, { name: "Quicken Simplifi", amt: 8388, m: 12, d: 30, tip: "You may not need it anymore: Spendosaurus replaces it." },
+  { name: "SurfShark VPN (ends)", amt: 3626, m: 5, d: 27, y: 2027 }
+];
+let budget = { lines: BUD_DEF.map(x => ({ ...x })), updated: "" }, budMonth = "", budEdit = "";
+const ymd = d => d.toISOString().slice(0, 10);
+function budMatch(l, e) {
+  if (["inc", "pay", "extra"].includes(l.t) ? e.kind !== "i" : e.kind !== "g") return false;
+  if (l.cats && !l.cats.includes(e.cat) && !l.re) return false;
+  if (l.cats && l.re && !l.cats.includes(e.cat)) return false;
+  if (l.re && !new RegExp(l.re, "i").test(`${e.merchant || ""} ${e.note || ""} ${e.sfCat || ""}`)) return false;
+  if (l.min != null && e.cents < l.min) return false; if (l.max != null && e.cents > l.max) return false;
+  if (l.t === "var" && e.cat === "mami") return false;
+  return true;
+}
+function budCompute(ym) {
+  const [Y, M] = ym.split("-").map(Number), last = new Date(Y, M, 0).getDate();
+  const items = [...allItems.values()].filter(x => !x.deleted && x.date.startsWith(ym)).sort((a, b) => a.date < b.date ? -1 : 1);
+  const lines = budget.lines.map(l => ({ ...l, act: 0, n: 0, ents: [] })); const unplanned = { 1: [], 2: [] };
+  const order = [...lines.filter(l => l.t !== "var"), ...lines.filter(l => l.t === "var")];
+  // Pete is paid every other Thursday; the deposit usually lands the day before
+  const anc = new Date((budget.lines.find(l => l.t === "pay") || {}).anchor || "2026-11-05"); const pays = [];
+  for (let d = new Date(Y, M - 1, 1); d.getMonth() === M - 1; d.setDate(d.getDate() + 1)) { const diff = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(anc.getUTCFullYear(), anc.getUTCMonth(), anc.getUTCDate())) / 864e5); if (diff % 14 === 0) pays.push(d.getDate()) }
+  for (const e of items) {
+    const qd = +e.date.slice(8, 10) <= 15 ? 1 : 2;
+    const l = order.find(l => budMatch(l, e) && (l.t === "bill" || l.q === qd));
+    if (l) { l.act += e.cents; l.n++; l.ents.push(e) } else if (e.kind === "g") unplanned[qd].push(e);
+  }
+  const now = new Date(), today = ymd(new Date(now.getTime() - now.getTimezoneOffset() * 60000)), cur = today.slice(0, 7) === ym, dnow = cur ? +today.slice(8, 10) : (today.slice(0, 7) > ym ? 99 : 0);
+  const Q = [1, 2].map(q => {
+    const L = lines.filter(l => l.q === q), inc = L.filter(l => ["inc", "pay", "extra"].includes(l.t)), exp = L.filter(l => l.t === "bill" || l.t === "var");
+    const s0 = q === 1 ? 1 : 16, e0 = q === 1 ? 15 : last;
+    for (const l of inc) if (l.t === "pay") { l.days = pays.filter(d => Math.max(1, d - 1) >= s0 && Math.max(1, d - 1) <= e0); l.plan = l.amt * l.days.length; l.eff = l.act + l.amt * Math.max(0, l.days.length - l.n) } else l.eff = l.t === "extra" ? 0 : l.amt;
+    const planInc = inc.reduce((s, l) => s + l.eff, 0), gotInc = inc.filter(l => l.t !== "extra").reduce((s, l) => s + l.act, 0), extra = inc.filter(l => l.t === "extra").reduce((s, l) => s + l.act, 0), planExp = exp.reduce((s, l) => s + l.amt, 0);
+    const spent = exp.reduce((s, l) => s + l.act, 0) + sum(unplanned[q]);
+    const start = q === 1 ? 1 : 16, end = q === 1 ? 15 : last;
+    return { q, L, inc, exp, planInc, gotInc, extra, planExp, spent, unplanned: unplanned[q], start, end, state: dnow > end ? "past" : dnow >= start ? "now" : "future", frac: dnow > end ? 1 : dnow < start ? 0 : (dnow - start + 1) / (end - start + 1) };
+  });
+  return { Y, M, last, Q, dnow, cur };
+}
+function budStatus(l, Qd, dnow) {
+  if (l.t === "pay") { const ds = l.days.map(d => `${MES[(+budMonth.slice(5, 7)) - 1]} ${d}`).join(" & "); return !l.days.length ? ["muted", "No payday this quincena"] : l.n >= l.days.length ? ["ok", `Received ${money(l.act)} (${l.n} paycheck${l.n > 1 ? "s" : ""})`] : l.n ? ["warn", `Got ${money(l.act)} · ${l.days.length - l.n} more expected`] : ["muted", `${l.days.length} paycheck${l.days.length > 1 ? "s" : ""}: ${ds}`] }
+  if (l.t === "extra") return l.act ? ["ok", `Received ${money(l.act)} · goes to savings`] : ["muted", "Comes separately · not counted as spendable"];
+  if (l.t === "inc") return l.act >= l.amt * 0.95 ? ["ok", "Received"] : l.act > 0 ? ["warn", `Got ${money(l.act)}`] : dnow >= l.day && Qd.state !== "future" ? ["muted", "Not in yet"] : ["muted", `Expected ~${l.day}`];
+  if (l.t === "bill") return l.act > l.amt * 1.1 ? ["warn", `Paid ${money(l.act)} · more than planned`] : l.act > 0 ? ["ok", `Paid ${money(l.act)}`] : dnow > l.day ? ["muted", `Not seen yet (due ${l.day})`] : ["muted", `Due on the ${l.day}${l.day === 1 ? "st" : l.day === 2 ? "nd" : "th"}`];
+  const pct = l.act / l.amt; if (l.act > l.amt) return ["bad", `Over by ${money(l.act - l.amt)}`];
+  if (Qd.state === "future") return ["muted", `Starts on the ${Qd.start}${Qd.start === 1 ? "st" : "th"}`];
+  return pct > Math.max(Qd.frac, 0.8) && Qd.state === "now" ? ["warn", `${money(l.amt - l.act)} left · going fast`] : ["ok", `${money(l.amt - l.act)} left`];
+}
+function renderBudget() {
+  if (!budMonth) { const n = new Date(); budMonth = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}` }
+  const n = new Date(); let opts = ""; for (let i = 0; i < 12; i++) { const d = new Date(n.getFullYear(), n.getMonth() - i, 1), v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; opts += `<option value="${v}" ${v === budMonth ? "selected" : ""}>${MESL[d.getMonth()]} ${d.getFullYear()}</option>` }
+  $("#bMonth").innerHTML = opts;
+  const B = budCompute(budMonth), mExtra = B.Q[0].extra + B.Q[1].extra, nPay = B.Q.reduce((s, Qd) => s + Qd.inc.filter(l => l.t === "pay").reduce((a, l) => a + l.days.length, 0), 0), mInc = B.Q[0].planInc + B.Q[1].planInc, mExp = B.Q[0].planExp + B.Q[1].planExp, mSpent = B.Q[0].spent + B.Q[1].spent, mGot = B.Q[0].gotInc + B.Q[1].gotInc;
+  const left = mInc - mSpent, pct = mSpent / Math.max(mInc, 1);
+  const tone = mSpent > mInc ? "bad" : (B.cur && pct > Math.max((B.dnow / B.last) + 0.1, 0.85)) || mSpent > mExp ? "warn" : "ok";
+  const msg = mSpent > mInc ? `You're over this month's income by ${money(mSpent - mInc)}.` : mSpent > mExp ? `Careful: you've spent more than planned, but you're still ${money(left)} under your income.` : tone === "warn" ? `Careful: spending is going faster than the month.` : B.cur ? `You're on track. You can still spend ${money(left)} this month.` : `This month stayed within the plan.`;
+  $("#bTop").innerHTML = `<div class="bstat ${tone}">${esc(msg)}</div>
+  <div class="big"><div><span class="muted">Income this month</span><b class="inc">${money(mInc)}</b><span class="muted small">${nPay} paychecks · ${money(mGot)} received${mExtra ? ` · +${money(mExtra)} bonus` : ""}</span></div><div><span class="muted">Most you can spend</span><b>${money(mInc)}</b><span class="muted small">Plan: ${money(mExp)} · saves ${money(mInc - mExp)}</span></div><div><span class="muted">Spent so far</span><b>${money(mSpent)}</b><span class="muted small">${money(Math.max(0, left))} left to spend</span></div></div>
+  <div class="track big-track"><span class="fill ${tone}" style="width:${Math.min(100, pct * 100)}%"></span>${B.cur ? `<span class="pace" style="left:${B.dnow / B.last * 100}%" title="Today"></span>` : ""}</div>`;
+  $("#bQs").innerHTML = B.Q.map(Qd => {
+    const lft = Qd.planInc - Qd.spent, t = Qd.spent > Qd.planInc ? "bad" : Qd.spent > Qd.planExp ? "warn" : "ok";
+    const row = l => { const [c, s] = budStatus(l, Qd, B.dnow), p = l.t !== "bill" && l.t !== "var" ? 0 : Math.min(100, Math.max(0, l.act) / l.amt * 100);
+      const ed = budEdit === l.id && l.t !== "extra" ? `<div class="bedit">${l.t === "pay" ? '<span class="muted small" style="align-self:center">One paycheck:</span>' : ""}<input type="number" step="0.01" inputmode="decimal" value="${(l.amt / 100).toFixed(2)}" aria-label="Budget amount"><button class="btn main" data-bsave="${l.id}" type="button">Save</button><button class="btn warn" data-bdel="${l.id}" type="button">Remove</button></div>` : "";
+      return `<li class="bl ${l.t}" data-bl="${l.id}"><div class="bh"><span class="t"><b>${esc(l.name)}</b><span class="${c === "muted" ? "muted" : "st " + c}">${esc(s)}</span></span><span class="amt">${l.t === "pay" ? `<b class="inc">+${money(l.eff)}</b>` : l.t === "extra" ? (l.act ? `<b class="inc">+${money(l.act)}</b>` : '<span class="muted">–</span>') : l.t === "inc" ? `<b class="inc">+${money(l.amt)}</b>` : `<b>${money(l.amt)}</b>`}</span></div>${l.t === "var" ? `<div class="track"><span class="fill ${c}" style="width:${p}%"></span>${Qd.state === "now" ? `<span class="pace" style="left:${Qd.frac * 100}%"></span>` : ""}</div>` : ""}${ed}</li>` };
+    const un = sum(Qd.unplanned), ub = {}; Qd.unplanned.forEach(e => { const c = catOf("g", e.cat).name; ub[c] = (ub[c] || 0) + e.cents });
+    const ul = Object.entries(ub).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([c, v]) => `${esc(c)} ${money(v)}`).join(" · ");
+    return `<div class="card"><div class="row" style="margin:0;justify-content:space-between"><h2 style="margin:0">Quincena ${Qd.q} <span class="muted small">(${Qd.start}–${Qd.end})</span></h2>${Qd.state === "now" ? '<span class="pill">Now</span>' : ""}</div>
+    <div class="big q"><div><span class="muted">Income</span><b class="inc">${money(Qd.planInc)}</b></div><div><span class="muted">Most you can spend</span><b>${money(Qd.planInc)}</b></div><div><span class="muted">Spent</span><b>${money(Qd.spent)}</b></div><div><span class="muted">${lft >= 0 ? "Left" : "Over"}</span><b class="${lft >= 0 ? "inc" : "neg"}">${money(Math.abs(lft))}</b></div></div>
+    <div class="bstat ${t} small">${t === "bad" ? "Over this quincena's income." : t === "warn" ? `Over the plan (${money(Qd.planExp)}), still within income.` : `Plan: ${money(Qd.planExp)} · saves ${money(Qd.planInc - Qd.planExp)}`}</div>
+    <h3 class="ag">Income</h3><ul class="list blist">${Qd.inc.map(row).join("")}</ul>
+    <h3 class="ag">Bills</h3><ul class="list blist">${Qd.L.filter(l => l.t === "bill").sort((a, b) => a.day - b.day).map(row).join("")}</ul>
+    <h3 class="ag">Everyday spending</h3><ul class="list blist">${Qd.L.filter(l => l.t === "var").map(row).join("")}</ul>
+    <h3 class="ag">Outside the plan</h3><p class="${un > 0 ? "" : "muted"}" style="margin:4px 0">${un > 0 ? `<b>${money(un)}</b> in ${Qd.unplanned.length} entries${ul ? ": " + ul : ""}` : "Nothing outside the plan."}</p></div>`;
+  }).join("");
+  const td = new Date(); td.setHours(0, 0, 0, 0);
+  const rn = RENEWALS.map(r => { let d = new Date(r.y || td.getFullYear(), r.m - 1, r.d); if (!r.y && d < td) d = new Date(td.getFullYear() + 1, r.m - 1, r.d); return { ...r, date: d, days: Math.round((d - td) / 864e5) } }).sort((a, b) => a.date - b.date);
+  const yearly = RENEWALS.filter(r => !r.y).reduce((s, r) => s + r.amt, 0);
+  $("#bRen").innerHTML = `<p class="muted" style="margin-top:0">Yearly charges that aren't in the quincenas: ${money(yearly)} a year. Setting aside <b>${money(Math.round(yearly / 12))}</b> a month covers them.</p><ul class="list blist">` + rn.map(r => `<li class="bl"><div class="bh"><span class="t"><b>${esc(r.name)}</b><span class="${r.days <= 30 ? "st warn" : "muted"}">${MES[r.date.getMonth()]} ${r.date.getDate()}${r.y ? ", " + r.y : ""} · ${r.days === 0 ? "today" : r.days === 1 ? "tomorrow" : "in " + r.days + " days"}${r.tip ? " · " + r.tip : ""}</span></span><span class="amt"><b>${money(r.amt)}</b></span></div></li>`).join("") + "</ul>";
+}
+function saveBudget() { budget.updated = new Date().toISOString(); store.setMeta("budget", budget).catch(() => { }); renderBudget() }
+$("#bMonth").addEventListener("change", e => { budMonth = e.target.value; budEdit = ""; renderBudget() });
+$("#bQs").addEventListener("click", e => {
+  const s = e.target.dataset.bsave, d = e.target.dataset.bdel;
+  if (s) { const v = Math.round(parseFloat(e.target.parentNode.querySelector("input").value) * 100); const l = budget.lines.find(x => x.id === s); if (l && v >= 0) { if (l.t === "pay") budget.lines.filter(x => x.t === "pay").forEach(x => x.amt = v); else l.amt = v } budEdit = ""; saveBudget(); return }
+  if (d) { budget.lines = budget.lines.filter(x => x.id !== d); budEdit = ""; saveBudget(); return }
+  if (e.target.closest(".bedit")) return;
+  const li = e.target.closest("[data-bl]"); if (!li) return; budEdit = budEdit === li.dataset.bl ? "" : li.dataset.bl; renderBudget();
+});
+$("#bAdd").onclick = () => {
+  const name = $("#bnName").value.trim(), amt = Math.round(parseFloat($("#bnAmt").value) * 100), q = +$("#bnQ").value, t = $("#bnT").value, w = $("#bnWords").value.trim();
+  if (!name || !(amt > 0)) { $("#bnName").focus(); return }
+  const re = (w || name).split(/[,]+/).map(x => x.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean).join("|");
+  budget.lines.push({ id: "u" + Date.now().toString(36), q, t, name, amt, day: q === 1 ? 1 : 16, re }); ["#bnName", "#bnAmt", "#bnWords"].forEach(s => $(s).value = ""); saveBudget();
+};
+
 /* ---------- share (sync by file) ---------- */
 async function buildExport(withPhotos) {
   const items = [...allItems.values()];
   let receipts = [];
   if (withPhotos) { const used = new Set(items.filter(x => x.receipt && !x.deleted).map(x => x.receipt)); receipts = (await store.allReceipts()).filter(r => used.has(r.id)) }
-  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, items, receipts };
+  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, budget, items, receipts };
 }
 $("#shareBtn").onclick = async () => {
   const btn = $("#shareBtn"); btn.disabled = true;
@@ -442,6 +575,7 @@ async function mergeIn(p) {
     const nw = p.receipts.filter(r => r && typeof r.id === "string" && !have.has(r.id) && /^data:image\/(jpeg|png|webp);base64,/.test(r.data || ""));
     if (nw.length) { await store.putReceipts(nw.map(r => ({ id: r.id, data: r.data }))); photos = nw.length }
   }
+  if (p.budget && Array.isArray(p.budget.lines) && p.budget.lines.length && String(p.budget.updated || "") > String(budget.updated || "")) { budget = { lines: p.budget.lines.filter(l => l && typeof l.id === "string" && ["inc", "bill", "var", "pay", "extra"].includes(l.t)).map(l => ({ anchor: l.anchor ? String(l.anchor).slice(0, 10) : undefined, id: l.id, q: +l.q === 2 ? 2 : 1, t: l.t, name: String(l.name || "").slice(0, 80), amt: Math.round(+l.amt || 0), day: +l.day || 1, re: l.re ? String(l.re).slice(0, 200) : undefined, cats: Array.isArray(l.cats) ? l.cats.map(String) : undefined, min: l.min != null ? +l.min : undefined, max: l.max != null ? +l.max : undefined })), updated: String(p.budget.updated) }; await store.setMeta("budget", budget) }
   const st = p.settings;
   if (st && String(st.updated || "") > String(settingsUpdated || "") && Array.isArray(st.categories) && Array.isArray(st.incomeCats)) {
     const ok = c => c && typeof c.id === "string" && typeof c.name === "string";
@@ -469,6 +603,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     lastAcc = (await store.getMeta("lastAcc")) || "";
     syncMeta = (await store.getMeta("sync")) || {};
     for (const x of await store.allItems()) allItems.set(x.id, x);
+    { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length) budget = bd }
     ensureCats();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }

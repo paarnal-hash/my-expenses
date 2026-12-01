@@ -22,6 +22,7 @@
   <nav>
     <a href="#add" data-v="add"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</a>
     <a href="#summary" data-v="summary"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Summary</a>
+    <a href="#budget" data-v="budget"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Budget</a>
     <a href="#accounts" data-v="accounts"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Accounts</a>
     <a href="#activity" data-v="activity"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>Activity</a>
     <a href="#share" data-v="share"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Share</a>
@@ -115,6 +116,22 @@
     <h2>Month by month</h2>
     <div class="months" id="months"></div>
     <div class="legend"><span><i class="dot" style="background:var(--ok)"></i>Came in</span><span><i class="dot" style="background:var(--coral)"></i>Went out</span></div>
+  </div>
+</section>
+
+<section id="v-budget" hidden>
+  <div class="card">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h2 style="margin:0">Budget</h2><select id="bMonth" style="width:auto" aria-label="Month"></select></div>
+    <div id="bTop"></div>
+    <p class="muted small" style="margin-bottom:0">Tap any line to change its amount. The white mark on the bars is today.</p>
+  </div>
+  <div id="bQs"></div>
+  <div class="card"><h2>Coming up: yearly charges</h2><div id="bRen"></div></div>
+  <div class="card cats">
+    <h2>Add a budget line</h2>
+    <div class="row"><input id="bnName" placeholder="Name (e.g. Gym)" style="flex:2;min-width:150px"><input id="bnAmt" type="number" step="0.01" inputmode="decimal" placeholder="Amount" style="flex:1;min-width:100px"></div>
+    <div class="row"><select id="bnQ" style="flex:1"><option value="1">Quincena 1 (1–15)</option><option value="2">Quincena 2 (16–end)</option></select><select id="bnT" style="flex:1"><option value="bill">Bill (once)</option><option value="var">Everyday spending</option><option value="inc">Income (fixed)</option></select></div>
+    <div class="row"><input id="bnWords" placeholder="Words to find it (e.g. Planet Fitness, gym)" style="flex:1;min-width:180px"><button class="btn main" id="bAdd" type="button">Add</button></div>
   </div>
 </section>
 
