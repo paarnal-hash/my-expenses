@@ -13,9 +13,11 @@ const MES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const MESL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const OLD_COLORS = ["#2f8580", "#e07a5f", "#7a9e7e", "#c9a24b", "#8b7fb8", "#d48aa4", "#5b8db8", "#b07a4f", "#6fa8a0", "#a3b35b", "#c46b6b", "#7c8a99", "#d9a066", "#4f7d6b", "#9a6fa0", "#8c8c7a"];
 const SOFT1 = ["#6fae9f", "#e6a991", "#9dbb8e", "#d9bc7a", "#a99bcb", "#dda3b8", "#89afd0", "#c49e83", "#8cc3ba", "#b9c48a", "#d69a9a", "#9aa8b6", "#e4b98c", "#7fa595", "#b79bc0", "#a6a699"];
-const COLORS = ["#86a39c", "#8aa6c1", "#a7b79d", "#d3bb85", "#a99bcb", "#7fb0c2", "#93adc8", "#c4a984", "#9db6b1", "#bdbf9c", "#a3b0a8", "#9aa8b6", "#c8b88a", "#8f9f98", "#b0a6cf", "#a6a699"];
+const COLORS = ["#4da3ff", "#a78bfa", "#38bdf8", "#ffc75f", "#5eead4", "#7dd3fc", "#c4b5fd", "#93c5fd", "#fcd34d", "#fde68a", "#818cf8", "#94a3b8", "#67e8f9", "#c084fc", "#a5b4fc", "#cbd5e1"];
+const NIGHT1 = ["#4da3ff", "#a78bfa", "#4cf0a6", "#ffc75f", "#5eead4", "#7dd3fc", "#c4b5fd", "#93c5fd", "#34d399", "#fde68a", "#818cf8", "#94a3b8", "#67e8f9", "#86efac", "#a5b4fc", "#cbd5e1"];
+const SOFT3 = ["#86a39c", "#8aa6c1", "#a7b79d", "#d3bb85", "#a99bcb", "#7fb0c2", "#93adc8", "#c4a984", "#9db6b1", "#bdbf9c", "#a3b0a8", "#9aa8b6", "#c8b88a", "#8f9f98", "#b0a6cf", "#a6a699"];
 const SOFT2 = ["#6fae9f", "#8aa6c1", "#9dbb8e", "#d9bc7a", "#a99bcb", "#7fb5c9", "#89afd0", "#c4a984", "#8cc3ba", "#b9c48a", "#9fb7a6", "#9aa8b6", "#c8b88a", "#7fa595", "#b0a6cf", "#a6a699"];
-const softColor = c => { const v = String(c).toLowerCase(); let i = OLD_COLORS.indexOf(v); if (i < 0) i = SOFT1.indexOf(v); if (i < 0) i = SOFT2.indexOf(v); return i >= 0 ? COLORS[i] : c };
+const softColor = c => { const v = String(c).toLowerCase(); let i = OLD_COLORS.indexOf(v); if (i < 0) i = SOFT1.indexOf(v); if (i < 0) i = SOFT2.indexOf(v); if (i < 0) i = SOFT3.indexOf(v); if (i < 0) i = NIGHT1.indexOf(v); return i >= 0 ? COLORS[i] : c };
 const mk = list => list.map((c, i) => ({ id: c[0], name: c[1], hint: c[2], color: COLORS[i % COLORS.length] }));
 const DEF = {
   g: mk([
@@ -38,7 +40,7 @@ const KN = { g: "Expense", i: "Income" };
 let me = null, deviceId = null, allItems = new Map(), settingsUpdated = "", syncMeta = {};
 let cats = { g: DEF.g.map(c => ({ ...c })), i: DEF.i.map(c => ({ ...c })) }, data = { g: [], i: [] }, year = new Date().getFullYear();
 let pending = [], pendingReceipt = null, fKind = "g";
-const catOf = (k, id) => cats[k].find(c => c.id === id) || cats[k].find(c => c.id === "otros") || { id: "otros", name: "Other", color: "#a6a699" };
+const catOf = (k, id) => cats[k].find(c => c.id === id) || cats[k].find(c => c.id === "otros") || { id: "otros", name: "Other", color: "#cbd5e1" };
 const note = t => { const n = $("#note"); n.textContent = t || ""; n.classList.toggle("show", !!t) };
 const status = t => { const s = $("#status"); s.textContent = t || ""; s.classList.toggle("show", !!t) };
 const sum = a => a.reduce((s, e) => s + (e.cents || 0), 0);
