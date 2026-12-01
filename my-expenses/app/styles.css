@@ -23,7 +23,12 @@ button{cursor:pointer}
 .stats span{opacity:.8;font-size:15px}
 nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
 nav a{color:var(--hdrInk);text-decoration:none;padding:10px 18px;border-radius:99px;background:var(--navbg);font-weight:700;min-height:44px;display:inline-flex;align-items:center}
-nav a.on{background:var(--teal2);color:var(--onP)}
+nav a{gap:7px;font-weight:800;outline:2.5px solid transparent;outline-offset:3px;transition:transform .15s}
+nav a .ni{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+nav a[data-v=add]{background:#4da3ff;color:#06203f}nav a[data-v=summary]{background:#4cf0a6;color:#06331f}
+nav a[data-v=activity]{background:#a78bfa;color:#1e1240}nav a[data-v=share]{background:#67e8f9;color:#06303a}nav a[data-v=settings]{background:#cbd5e1;color:#1e2633}
+nav a.on{outline-color:#ffffff;transform:translateY(-1px)}
+@media(prefers-reduced-motion:reduce){nav a{transition:none}nav a.on{transform:none}}
 main{max-width:860px;margin:-44px auto 40px;padding:0 max(4vw,14px)}
 .card{background:var(--card);border-radius:24px;padding:clamp(18px,3vw,30px);box-shadow:0 8px 28px rgba(0,0,0,.35);border:1px solid var(--line);margin-bottom:18px}
 h2{margin:0 0 6px;font-size:26px;line-height:1.1}
