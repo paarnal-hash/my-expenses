@@ -33,7 +33,7 @@ const DEF = {
     ["impuestos", "Taxes & fees", "IRS, taxes, accountant, tax prep, impuestos"], ["mudanza", "Move to Boston", "moving, movers, Armstrong, boxes, car shipping, mudanza"],
     ["otros", "Other", ""]]),
   i: mk([["salario", "Salary", "paycheck, salary, payroll, sueldo"], ["bonos", "Bonus & commission", "bonus, commission, bono"], ["severance", "Severance", "severance"],
-    ["mami", "Mami", "Mami gave us, Mami's $500, Zelle from Mami, Mami nos dio"], ["intereses", "Interest & cash back", "interest, cash back, rewards, intereses"], ["otros", "Other income", "refund, reimbursement, deposit, sale, reembolso"]])
+    ["mami", "Mami", "Mami gave us, Mami's $500, Zelle from Mami, Mami nos dio"], ["intereses", "Interest & cash back", "interest, cash back, rewards, intereses"], ["home-sale", "Home sale", "house sale, home sale, venta de la casa"], ["otros", "Other income", "refund, reimbursement, deposit, sale, reembolso"]])
 };
 const KN = { g: "Expense", i: "Income" };
 const ACC_DEF = ["Checking", "Citi Accelerate Savings", "Fidelity Cash Management", "X Money", "DCU Free Checking", "DCU Primary Savings", "Fidelity Visa 8903", "Costco Visa (Citi)", "Citi Double Cash · Ana 7592", "Citi Double Cash · Pete 2865", "Amazon Chase Visa", "Cash"];
@@ -378,10 +378,11 @@ $("#recvFile").onchange = async e => {
   const sst = $("#shareStatus"); sst.classList.add("show"); sst.textContent = "Merging the data…";
   let p; try { p = JSON.parse(await f.text()) } catch { sst.textContent = "That file isn't from Spendosaurus."; return }
   if (!p || p.app !== "misgastos" || !Array.isArray(p.items)) { sst.textContent = "That file isn't from Spendosaurus."; return }
-  const r = await mergeIn(p);
+  const r = await mergeIn(p); ensureCats();
   sst.textContent = `Done! From ${p.from || "the other person"}: ${r.added} new, ${r.updated} updated, ${r.removed} deleted${r.photos ? `, ${r.photos} photos` : ""}.` + (r.added + r.updated + r.removed === 0 ? " You were already in sync." : "");
 };
 const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#8c8c7a";
+function ensureCats() { let add = false; for (const k of ["g", "i"]) { const have = new Set(cats[k].map(c => c.id)); const used = new Set([...allItems.values()].filter(x => x.kind === k && !x.deleted).map(x => x.cat)); const miss = DEF[k].filter(c => !have.has(c.id) && used.has(c.id)); if (miss.length) { add = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } } if (add) saveCats(true) }
 async function mergeIn(p) {
   let added = 0, updated = 0, removed = 0, photos = 0; const changed = [];
   for (const x of p.items) {
@@ -424,6 +425,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     lastAcc = (await store.getMeta("lastAcc")) || "";
     syncMeta = (await store.getMeta("sync")) || {};
     for (const x of await store.allItems()) allItems.set(x.id, x);
+    ensureCats();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
   if (!me) showApp(false);
