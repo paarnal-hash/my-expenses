@@ -97,6 +97,19 @@ function renderAccounts(G, I) {
   if (closed.length) h += `<h3 class="ag">Closed</h3><ul class="list accs">${closed.map(li).join("")}</ul>`;
   $("#accGroups").innerHTML = h || '<p class="muted">No accounts yet.</p>';
 }
+const MAMI_LBL = [[/insur|seguro|commonwealth/i, "Health insurance"], [/pharm|medic/i, "Pharmacy & medicines"], [/co-?pay|doctor/i, "Doctor co-payments"], [/furnit|bedroom/i, "Furniture & bedroom"], [/gift/i, "Gifts"], [/cloth|shoe/i, "Clothes & shoes"], [/air|flight|jetblue|pasaje/i, "Travel"], [/real id|ship|mail/i, "Errands & paperwork"]];
+function mamiSub(e) { const t = (e.sfCat || "") + " " + (e.note || "") + " " + (e.merchant || ""); for (const [r, l] of MAMI_LBL) if (r.test(t)) return l; return "Other" }
+function mamiSubOld(e) { if (e.sfCat) { const p = e.sfCat.split(":"); if (p[0] === "Mami") return p.slice(1).join(" › ") || "Other"; return p[p.length - 1] }
+  const t = (e.note || "") + " " + (e.merchant || ""); return /insur|seguro/i.test(t) ? "Mami Health Insurance" : /pasaje|flight|jetblue|vuelo/i.test(t) ? "Travel" : "Other" }
+function renderMami(G, I) {
+  const g = G.filter(e => e.cat === "mami"), i = I.filter(e => e.cat === "mami"), gi = sum(i), go = sum(g), net = gi - go;
+  $("#mIn").textContent = money(gi); $("#mOut").textContent = money(go); $("#mNet").textContent = money(Math.abs(net)); $("#mNet").className = net >= 0 ? "inc" : "";
+  $("#mNetL").textContent = net >= 0 ? "Left from Mami's money" : "We put in";
+  $("#mamiSub").textContent = `In ${year}: everything Mami gave us and everything we spent on her. Her reimbursements are counted against what we spent.`;
+  const by = {}; g.forEach(e => { const k = mamiSub(e); by[k] = (by[k] || 0) + e.cents });
+  const ent = Object.entries(by).sort((a, b) => b[1] - a[1]), max = Math.max(...ent.map(x => x[1]), 1), col = catOf("g", "mami").color;
+  $("#mBars").innerHTML = ent.length ? '<h3 style="margin:14px 0 4px">What we spent on her</h3>' + ent.map(([n, v]) => `<div class="bar" style="cursor:default"><span class="nm">${esc(n)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, v) / max * 100)}%;background:${esc(col)}"></span></span><span class="amt">${money(v)}</span></div>`).join("") : "";
+}
 function render() {
   if (!me) return;
   const now = new Date(), cm = now.getMonth(), cy = now.getFullYear(), G = data.g, I = data.i;
@@ -116,12 +129,12 @@ function render() {
   $("#months").innerHTML = mo.map((v, i) => `<div title="${MESL[i]}: in ${money(mi[i])}, out ${money(v)}"><span class="mb"><i class="in" style="height:${Math.max(0, mi[i]) / mm * 100}%"></i><i class="out" style="height:${Math.max(0, v) / mm * 100}%"></i></span>${MES[i]}</div>`).join("");
   document.querySelectorAll("#fKind button").forEach(b => b.classList.toggle("on", b.dataset.k === fKind));
   const fc = $("#fCat").value, fm = $("#fMonth").value;
-  $("#fCat").innerHTML = '<option value="">All categories</option>' + (fKind ? catOptions(fKind, "") : ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")); $("#fCat").value = fc;
+  $("#fCat").innerHTML = '<option value="">All categories</option>' + (fKind ? catOptions(fKind, "") : '<option value="any:mami">Mami (gave us + spent on her)</option>' + ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")); $("#fCat").value = fc;
   $("#fMonth").innerHTML = '<option value="">All of ' + year + "</option>" + MESL.map((m, i) => `<option value="${i + 1}">${m}</option>`).join(""); $("#fMonth").value = fm;
   const fa = $("#fAcc").value; $("#fAcc").innerHTML = '<option value="">All accounts</option>' + allAccounts().map(a => `<option>${esc(a)}</option>`).join("") + '<option value="__none">No account</option>'; $("#fAcc").value = fa;
   const byAcc = {}; for (const e of [...G, ...I]) { const a = accName(e.account) || "No account"; const r = (byAcc[a] = byAcc[a] || { i: 0, g: 0, n: 0 }); r[e.kind] += e.cents; r.n++ }
   $("#accTable").innerHTML = Object.keys(byAcc).length ? `<table class="acct"><thead><tr><th>Account</th><th>Came in</th><th>Went out</th></tr></thead><tbody>` + Object.entries(byAcc).sort((a, b) => (b[1].g + b[1].i) - (a[1].g + a[1].i)).map(([a, r]) => `<tr><td>${esc(a)} <span class="muted">· ${r.n}</span></td><td class="inc">${r.i ? money(r.i) : "–"}</td><td>${r.g ? money(r.g) : "–"}</td></tr>`).join("") + `</tbody></table>` : '<p class="muted">Nothing yet this year.</p>';
-  renderAccounts(G, I);
+  renderAccounts(G, I); renderMami(G, I);
   const cnt = {}; for (const x of allItems.values()) if (!x.deleted) { const a = accName(x.account); if (a) cnt[a] = (cnt[a] || 0) + 1 }
   $("#accList").innerHTML = allAccounts().filter(a => !cnt[a]).map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
   const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
@@ -146,7 +159,7 @@ const fmtDate = iso => new Date(iso).toLocaleString("en-US", { month: "long", da
 function filtered() {
   let fc = $("#fCat").value; const fm = $("#fMonth").value, q = $("#q").value.trim().toLowerCase(), fa = $("#fAcc").value;
   let fk = fKind; if (!fKind && fc) [fk, fc] = fc.split(":");
-  const pool = fKind ? data[fKind] : (fc ? data[fk] : [...data.g, ...data.i]);
+  const pool = fKind ? data[fKind] : (fc && fk !== "any" ? data[fk] : [...data.g, ...data.i]);
   return pool.filter(e => (!fc || catOf(e.kind, e.cat).id === fc) && (!fm || +e.date.slice(5, 7) === +fm) && (!fa || (fa === "__none" ? !accName(e.account) : accName(e.account) === fa)) && (!q || ((e.merchant || "") + " " + (e.note || "") + " " + catOf(e.kind, e.cat).name).toLowerCase().includes(q))).sort(byDate);
 }
 
@@ -317,6 +330,7 @@ document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
   const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, { id, name: n, hint: "", color: COLORS[cats[k].length % COLORS.length] }); inp.value = ""; saveCats();
 });
 $("#addAcc").onclick = () => { const n = $("#newAcc").value.trim().slice(0, 60); if (!n) return; if (!accounts.includes(n)) accounts.push(n); $("#newAcc").value = ""; saveCats() };
+$("#mSee").onclick = () => { fKind = ""; $("#fMonth").value = ""; $("#q").value = ""; $("#fAcc").value = ""; location.hash = "activity"; setTimeout(() => { render(); $("#fCat").value = "any:mami"; render() }, 0); scrollTo(0, 0) };
 $("#accGroups").addEventListener("click", e => { const x = e.target.closest("[data-acc]"); if (!x) return; fKind = ""; $("#fCat").value = ""; $("#fMonth").value = ""; $("#q").value = ""; $("#fAcc").value = x.dataset.acc; location.hash = "activity"; scrollTo(0, 0) });
 $("#accList").addEventListener("click", e => { const a = e.target.dataset.delacc; if (!a) return; accounts = accounts.filter(x => x !== a); saveCats() });
 
