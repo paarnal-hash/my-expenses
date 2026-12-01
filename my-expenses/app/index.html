@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>My Expenses</title>
-<meta name="theme-color" content="#1f5f5b">
+<meta name="theme-color" content="#e3ecec">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="styles.css">
@@ -67,7 +67,7 @@
     <label class="check"><input type="checkbox" id="withPhotos" checked> Include receipt photos</label>
     <div style="height:14px"></div>
     <button class="bigbtn soft" id="recvBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V3M7 10l5 5 5-5M5 14v6h14v-6"/></svg>Receive file from <span class="otherName">Pete</span></button>
-    <input type="file" id="recvFile" accept=".json,.txt,application/json,text/plain" hidden>
+    <input type="file" id="recvFile" hidden>
     <div class="status" id="shareStatus"></div>
   </div>
   <div class="card">
@@ -133,7 +133,7 @@
   <div class="card">
     <h2>Bring in my Simplifi data</h2>
     <p class="muted">Choose the CSV file you downloaded from Simplifi. First I show you how your expenses and income fit the new categories, and nothing is saved until you say so. Importing twice never duplicates anything.</p>
-    <div class="row"><button class="btn main" id="impPick" type="button">Choose CSV file</button><input type="file" id="impFile" accept=".csv,text/csv" hidden></div>
+    <div class="row"><button class="btn main" id="impPick" type="button">Choose CSV file</button><input type="file" id="impFile" hidden></div>
     <div class="status" id="impStatus"></div>
     <div id="impOut"></div>
   </div>
