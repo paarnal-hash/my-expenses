@@ -425,8 +425,7 @@ for (const q of [1, 2]) for (const v of VAR_DEF) BUD_DEF.push({ ...v, id: v.key 
 const RENEWALS = [
   { name: "Liberty Mutual car insurance", amt: 119900, m: 6, d: 1 }, { name: "Club del Milagro (Cris Sorgi)", amt: 19900, m: 7, d: 15 },
   { name: "Claude", amt: 21250, m: 7, d: 17 }, { name: "Amazon Prime", amt: 13900, m: 8, d: 7 }, { name: "Google One AI Pro 5TB", amt: 21249, m: 8, d: 26 },
-  { name: "Costco membership", amt: 13000, m: 9, d: 30 }, { name: "Quicken Simplifi", amt: 8388, m: 12, d: 30, tip: "You may not need it anymore: Spendosaurus replaces it." },
-  { name: "SurfShark VPN (ends)", amt: 3626, m: 5, d: 27, y: 2027 }
+  { name: "Costco membership", amt: 13000, m: 9, d: 30 }, { name: "SurfShark VPN (ends)", amt: 3626, m: 5, d: 27, y: 2027 }
 ];
 let budget = { lines: BUD_DEF.map(x => ({ ...x })), updated: "" }, budMonth = "", budEdit = "";
 const ymd = d => d.toISOString().slice(0, 10);
