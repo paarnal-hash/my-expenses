@@ -99,6 +99,11 @@
     <div id="ibars"></div>
   </div>
   <div class="card">
+    <h2>By account</h2>
+    <p class="muted" style="margin-top:0">What came in and went out of each account and card this year.</p>
+    <div id="accTable"></div>
+  </div>
+  <div class="card">
     <h2>Month by month</h2>
     <div class="months" id="months"></div>
     <div class="legend"><span><i class="dot" style="background:var(--ok)"></i>Came in</span><span><i class="dot" style="background:var(--coral)"></i>Went out</span></div>
@@ -115,6 +120,7 @@
       <input id="q" placeholder="Search (e.g. Whole Foods)" aria-label="Search">
       <select id="fCat" aria-label="Category"></select>
       <select id="fMonth" aria-label="Month"></select>
+      <select id="fAcc" aria-label="Account"></select>
     </div>
     <div class="row" style="justify-content:space-between">
       <b id="lTotal"></b>
@@ -136,6 +142,12 @@
     <div class="row"><button class="btn main" id="impPick" type="button">Choose CSV file</button><input type="file" id="impFile" hidden></div>
     <div class="status" id="impStatus"></div>
     <div id="impOut"></div>
+  </div>
+  <div class="card cats">
+    <h2>Accounts and cards</h2>
+    <p class="muted">Your bank accounts and credit cards. Each entry can say which one it came from.</p>
+    <ul class="list" id="accList"></ul>
+    <div class="row"><input id="newAcc" placeholder="New account (e.g. DCU Checking)" style="flex:1;min-width:180px"><button class="btn main" id="addAcc" type="button">Add</button></div>
   </div>
   <div class="card cats">
     <h2>Expense categories</h2>

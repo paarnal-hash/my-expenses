@@ -36,6 +36,12 @@ const DEF = {
     ["mami", "Mami", "Mami gave us, Mami's $500, Zelle from Mami, Mami nos dio"], ["intereses", "Interest & cash back", "interest, cash back, rewards, intereses"], ["otros", "Other income", "refund, reimbursement, deposit, sale, reembolso"]])
 };
 const KN = { g: "Expense", i: "Income" };
+const ACC_DEF = ["Checking", "Citi Accelerate Savings", "Fidelity Cash Management", "X Money", "DCU", "Fidelity Visa 8903", "Costco Visa (Citi)", "Citi Double Cash · Ana 7592", "Citi Double Cash · Pete 2865", "Amazon Chase Visa", "Cash"];
+const ACC_MAP = { "costco anywhere visa card by citi": "Costco Visa (Citi)", "ana citi double cash card 7592": "Citi Double Cash · Ana 7592", "pete citi double cash card 2865": "Citi Double Cash · Pete 2865", "amazon chase": "Amazon Chase Visa", "fidelity rewards visa signature card 8903": "Fidelity Visa 8903", "fidelity visa 8903": "Fidelity Visa 8903", "citi accelerate savings": "Citi Accelerate Savings", "fidelity cash management": "Fidelity Cash Management", "checking": "Checking", "x money": "X Money", "dcu": "DCU", "cash": "Cash" };
+const accName = raw => { const t = String(raw || "").replace(/[\u00a0®]/g, " ").replace(/\s+/g, " ").trim(); return t ? (ACC_MAP[t.toLowerCase()] || t) : "" };
+let accounts = ACC_DEF.slice(), lastAcc = "";
+function allAccounts() { const set = new Set(accounts); for (const x of allItems.values()) { const a = accName(x.account); if (a && !x.deleted) set.add(a) } return [...set] }
+const accOptions = sel => `<option value="">No account</option>` + allAccounts().map(a => `<option ${a === sel ? "selected" : ""}>${esc(a)}</option>`).join("");
 
 let me = null, deviceId = null, allItems = new Map(), settingsUpdated = "", syncMeta = {};
 let cats = { g: DEF.g.map(c => ({ ...c })), i: DEF.i.map(c => ({ ...c })) }, data = { g: [], i: [] }, year = new Date().getFullYear();
@@ -56,7 +62,7 @@ addEventListener("hashchange", route);
 const catOptions = (k, sel) => cats[k].map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
 function row(e) {
   const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i";
-  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(c.color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(c.name)} · ${MES[+m - 1]} ${+d}${e.note ? " · " + esc(e.note) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(c.color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(c.name)} · ${MES[+m - 1]} ${+d}${e.note ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
 }
 function bars(k, list) {
   const by = {}; list.forEach(e => { const id = catOf(k, e.cat).id; by[id] = (by[id] || 0) + e.cents });
@@ -84,6 +90,11 @@ function render() {
   const fc = $("#fCat").value, fm = $("#fMonth").value;
   $("#fCat").innerHTML = '<option value="">All categories</option>' + (fKind ? catOptions(fKind, "") : ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")); $("#fCat").value = fc;
   $("#fMonth").innerHTML = '<option value="">All of ' + year + "</option>" + MESL.map((m, i) => `<option value="${i + 1}">${m}</option>`).join(""); $("#fMonth").value = fm;
+  const fa = $("#fAcc").value; $("#fAcc").innerHTML = '<option value="">All accounts</option>' + allAccounts().map(a => `<option>${esc(a)}</option>`).join("") + '<option value="__none">No account</option>'; $("#fAcc").value = fa;
+  const byAcc = {}; for (const e of [...G, ...I]) { const a = accName(e.account) || "No account"; const r = (byAcc[a] = byAcc[a] || { i: 0, g: 0, n: 0 }); r[e.kind] += e.cents; r.n++ }
+  $("#accTable").innerHTML = Object.keys(byAcc).length ? `<table class="acct"><thead><tr><th>Account</th><th>Came in</th><th>Went out</th></tr></thead><tbody>` + Object.entries(byAcc).sort((a, b) => (b[1].g + b[1].i) - (a[1].g + a[1].i)).map(([a, r]) => `<tr><td>${esc(a)} <span class="muted">· ${r.n}</span></td><td class="inc">${r.i ? money(r.i) : "–"}</td><td>${r.g ? money(r.g) : "–"}</td></tr>`).join("") + `</tbody></table>` : '<p class="muted">Nothing yet this year.</p>';
+  const cnt = {}; for (const x of allItems.values()) if (!x.deleted) { const a = accName(x.account); if (a) cnt[a] = (cnt[a] || 0) + 1 }
+  $("#accList").innerHTML = allAccounts().map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
   const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
   $("#lTotal").textContent = `${list.length} entries · ` + (fKind === "g" ? "expenses " + money(sum(lg)) : fKind === "i" ? "income " + money(sum(li)) : `in ${money(sum(li))} · out ${money(sum(lg))}`);
   $("#all").innerHTML = (list.slice(0, 500).map(row).join("") + (list.length > 500 ? `<li class="empty">Showing 500 of ${list.length}. Use the filters to see the rest.</li>` : "")) || `<li class="empty">No entries match that filter.</li>`;
@@ -104,10 +115,10 @@ function render() {
 const other = () => me === "Pete" ? "Ana" : me === "Ana" ? "Pete" : "the other person";
 const fmtDate = iso => new Date(iso).toLocaleString("en-US", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 function filtered() {
-  let fc = $("#fCat").value; const fm = $("#fMonth").value, q = $("#q").value.trim().toLowerCase();
+  let fc = $("#fCat").value; const fm = $("#fMonth").value, q = $("#q").value.trim().toLowerCase(), fa = $("#fAcc").value;
   let fk = fKind; if (!fKind && fc) [fk, fc] = fc.split(":");
   const pool = fKind ? data[fKind] : (fc ? data[fk] : [...data.g, ...data.i]);
-  return pool.filter(e => (!fc || catOf(e.kind, e.cat).id === fc) && (!fm || +e.date.slice(5, 7) === +fm) && (!q || ((e.merchant || "") + " " + (e.note || "") + " " + catOf(e.kind, e.cat).name).toLowerCase().includes(q))).sort(byDate);
+  return pool.filter(e => (!fc || catOf(e.kind, e.cat).id === fc) && (!fm || +e.date.slice(5, 7) === +fm) && (!fa || (fa === "__none" ? !accName(e.account) : accName(e.account) === fa)) && (!q || ((e.merchant || "") + " " + (e.note || "") + " " + catOf(e.kind, e.cat).name).toLowerCase().includes(q))).sort(byDate);
 }
 
 /* ---------- parsing ---------- */
@@ -157,7 +168,7 @@ async function parseReceipt(dataUrl, onProgress) {
 }
 
 /* ---------- review & save ---------- */
-function showReview(items, receipt) { pending = items.map(i => ({ ...i })); pendingReceipt = receipt || null; drawReview() }
+function showReview(items, receipt) { pending = items.map(i => ({ account: lastAcc, ...i })); pendingReceipt = receipt || null; drawReview() }
 function drawReview() {
   if (!pending.length) { $("#review").innerHTML = ""; return }
   $("#review").innerHTML = `<p style="margin:16px 0 0;font-weight:800">Does this look right? You can change anything.</p>` +
@@ -165,7 +176,7 @@ function drawReview() {
     pending.map((p, i) => `<div class="item" data-i="${i}"><label class="full">Type<span class="seg" data-kind="${i}"><button type="button" data-v="g" class="${p.kind === "g" ? "on" : ""}">I spent</button><button type="button" data-v="i" class="${p.kind === "i" ? "on" : ""}">Came in</button></span></label>
  <label>Amount ($)<input type="number" inputmode="decimal" step="0.01" min="0" data-f="amount" value="${esc(p.amount)}"></label>
  <label>Category<select data-f="cat">${catOptions(p.kind, p.cat)}</select></label><label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
- <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label class="full">Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
+ <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label>Account<select data-f="account">${accOptions(p.account ?? lastAcc)}</select></label><label>Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
  ${pending.length > 1 ? `<button class="linkbtn full" type="button" data-rm="${i}" style="color:var(--warn);text-align:left">Remove this one</button>` : ""}</div>`).join("") +
     `<div class="row"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
 }
@@ -180,7 +191,8 @@ $("#review").addEventListener("click", async e => {
     e.target.disabled = true; let receiptId = null;
     if (pendingReceipt && ok.some(p => p.kind === "g")) { try { receiptId = "r" + newId(); await store.putReceipt(receiptId, pendingReceipt) } catch (err) { console.warn(err) } }
     let n = 0;
-    for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto" }); n++ }
+    for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto" }); n++ }
+    const la = ok[ok.length - 1].account || ""; if (la !== lastAcc) { lastAcc = la; store.setMeta("lastAcc", la).catch(() => { }) }
     pending = []; pendingReceipt = null; drawReview(); $("#txt").value = ""; status(n > 1 ? `Done! Saved ${n} entries.` : "Done! Saved."); setTimeout(() => status(""), 3500);
   }
 });
@@ -228,14 +240,14 @@ $("#file").onchange = async e => {
 ["#recent", "#all"].forEach(s => $(s).addEventListener("click", e => { const li = e.target.closest("li[data-id]"); if (li) openEdit(li.dataset.k, li.dataset.id) }));
 document.querySelectorAll("#bars,#ibars").forEach(b => b.addEventListener("click", e => { const x = e.target.closest("[data-cat]"); if (!x) return; fKind = x.dataset.k; location.hash = "activity"; setTimeout(() => { render(); $("#fCat").value = x.dataset.cat; render() }, 0) }));
 $("#fKind").addEventListener("click", e => { if (e.target.dataset.k == null) return; fKind = e.target.dataset.k; $("#fCat").value = ""; render() });
-["#q", "#fCat", "#fMonth"].forEach(s => $(s).addEventListener("input", render));
+["#q", "#fCat", "#fMonth", "#fAcc"].forEach(s => $(s).addEventListener("input", render));
 $("#yearSel").addEventListener("change", e => { year = +e.target.value; rebuild() });
 function openEdit(k, id) {
   const x = data[k].find(e => e.id === id); if (!x) return; let nk = k;
   const draw = () => {
     $("#dlgBody").innerHTML = `<h2>Edit</h2><div class="item" style="border:0;padding:0"><label class="full">Type<span class="seg" id="eK"><button type="button" data-v="g" class="${nk === "g" ? "on" : ""}">Expense</button><button type="button" data-v="i" class="${nk === "i" ? "on" : ""}">Income</button></span></label>
  <label>Amount ($)<input type="number" step="0.01" id="eA" value="${(x.cents / 100).toFixed(2)}"></label><label>Category<select id="eC">${catOptions(nk, nk === k ? catOf(k, x.cat).id : "otros")}</select></label>
- <label>${nk === "i" ? "From where" : "Where / to whom"}<input id="eM" value="${esc(x.merchant)}"></label><label>Date<input type="date" id="eD" value="${esc(x.date)}"></label><label class="full">Note<input id="eN" value="${esc(x.note)}"></label></div>
+ <label>${nk === "i" ? "From where" : "Where / to whom"}<input id="eM" value="${esc(x.merchant)}"></label><label>Date<input type="date" id="eD" value="${esc(x.date)}"></label><label>Account<select id="eAcc">${accOptions(accName(x.account))}</select></label><label>Note<input id="eN" value="${esc(x.note)}"></label></div>
  <div id="eR"></div>
  <div class="row"><button class="btn main" id="eS" type="button">Save</button><button class="btn" id="eX" type="button">Close</button><button class="btn warn" id="eDel" type="button" style="margin-left:auto">Delete</button></div>`;
     if (x.receipt) { $("#eR").innerHTML = '<p class="muted">Loading receipt…</p>'; store.getReceipt(x.receipt).then(u => { const r = $("#eR"); if (!r) return; r.innerHTML = ""; if (u && u.startsWith("data:image/")) { const im = new Image(); im.src = u; im.alt = "Recibo"; r.append(im) } }).catch(() => { }) }
@@ -243,7 +255,7 @@ function openEdit(k, id) {
     $("#eX").onclick = () => $("#dlg").close();
     $("#eS").onclick = async () => {
       const a = parseFloat($("#eA").value); if (!a || !isFinite(a)) return; const { id: _, ...rest } = x;
-      const d = { ...rest, cents: Math.round(a * 100), cat: $("#eC").value, merchant: $("#eM").value.trim(), date: $("#eD").value || x.date, note: $("#eN").value.trim() };
+      const d = { ...rest, cents: Math.round(a * 100), cat: $("#eC").value, merchant: $("#eM").value.trim(), date: $("#eD").value || x.date, note: $("#eN").value.trim(), account: $("#eAcc").value };
       if (nk === k) await saveItem(k, d, x.id); else if (await saveItem(nk, d, x.id)) await removeItem(k, x.id); $("#dlg").close();
     };
     $("#eDel").onclick = async () => { $("#dlg").close(); const { id: _, ...rest } = x; await removeItem(k, x.id); toast("Deleted", () => saveItem(k, rest, x.id)) };
@@ -252,14 +264,14 @@ function openEdit(k, id) {
 }
 let tt; function toast(t, undo) { $("#toastT").textContent = t; $("#toastB").hidden = !undo; $("#toast").classList.add("show"); $("#toastB").onclick = () => { undo && undo(); $("#toast").classList.remove("show") }; clearTimeout(tt); tt = setTimeout(() => $("#toast").classList.remove("show"), 6000) }
 $("#csv").onclick = async () => {
-  const rows = [["Date", "Type", "Where / from", "Category", "Amount", "Note"]].concat(filtered().map(e => [e.date, KN[e.kind], e.merchant, catOf(e.kind, e.cat).name, (e.cents / 100).toFixed(2), e.note]));
+  const rows = [["Date", "Type", "Where / from", "Category", "Amount", "Account", "Note"]].concat(filtered().map(e => [e.date, KN[e.kind], e.merchant, catOf(e.kind, e.cat).name, (e.cents / 100).toFixed(2), accName(e.account), e.note]));
   const t = rows.map(r => r.map(v => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(",")).join("\n");
   try { await navigator.clipboard.writeText(t); toast("Copied. Paste it into Excel or Sheets.") } catch { toast("Couldn't copy.") }
 };
 let catTimer;
 function saveCats(now = true) {
   if (now) render(); clearTimeout(catTimer);
-  catTimer = setTimeout(() => { settingsUpdated = new Date().toISOString(); store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, updated: settingsUpdated }).catch(() => status("Couldn't save the categories.")) }, now ? 0 : 600);
+  catTimer = setTimeout(() => { settingsUpdated = new Date().toISOString(); store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }).catch(() => status("Couldn't save the categories.")) }, now ? 0 : 600);
 }
 document.querySelectorAll("[id^=catList-]").forEach(el => {
   el.addEventListener("input", e => { const r = e.target.closest(".cr"); if (!r || !e.target.dataset.f) return; cats[r.dataset.k][+r.dataset.i][e.target.dataset.f] = e.target.value; saveCats(false) });
@@ -274,6 +286,9 @@ document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
   let id = n.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cat"; while (cats[k].some(c => c.id === id)) id += "-2";
   const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, { id, name: n, hint: "", color: COLORS[cats[k].length % COLORS.length] }); inp.value = ""; saveCats();
 });
+$("#addAcc").onclick = () => { const n = $("#newAcc").value.trim().slice(0, 60); if (!n) return; if (!accounts.includes(n)) accounts.push(n); $("#newAcc").value = ""; saveCats() };
+$("#accList").addEventListener("click", e => { const a = e.target.dataset.delacc; if (!a) return; accounts = accounts.filter(x => x !== a); saveCats() });
+
 /* ---------- Simplifi import ---------- */
 let sfData = [], sfOver = {};
 const hasCat = r => r.cat && r.cat !== "NA" && r.cat !== "Uncategorized";
@@ -332,7 +347,7 @@ async function buildExport(withPhotos) {
   const items = [...allItems.values()];
   let receipts = [];
   if (withPhotos) { const used = new Set(items.filter(x => x.receipt && !x.deleted).map(x => x.receipt)); receipts = (await store.allReceipts()).filter(r => used.has(r.id)) }
-  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, updated: settingsUpdated }, items, receipts };
+  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, items, receipts };
 }
 $("#shareBtn").onclick = async () => {
   const btn = $("#shareBtn"); btn.disabled = true;
@@ -374,7 +389,7 @@ async function mergeIn(p) {
     if (!cur) { if (!x.deleted) added++; changed.push(x) }
     else if (String(x.updated) > String(cur.updated)) { if (x.deleted && !cur.deleted) removed++; else if (!x.deleted) updated++; changed.push(x) }
   }
-  const clean = changed.map(x => { const o = { id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat); if (x.account) o.account = String(x.account); return o });
+  const clean = changed.map(x => { const o = { account: x.account ? String(x.account).slice(0, 80) : "", id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat);  return o });
   await store.putItems(clean); clean.forEach(x => allItems.set(x.id, x));
   if (Array.isArray(p.receipts) && p.receipts.length) {
     const have = new Set(await store.receiptIds());
@@ -386,8 +401,9 @@ async function mergeIn(p) {
     const ok = c => c && typeof c.id === "string" && typeof c.name === "string";
     const conv = c => ({ id: c.id, name: c.name, hint: String(c.hint || ""), color: softColor(okColor(c.color)) });
     cats.g = st.categories.filter(ok).map(conv); cats.i = st.incomeCats.filter(ok).map(conv);
-    settingsUpdated = String(st.updated); await store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, updated: settingsUpdated });
+    settingsUpdated = String(st.updated); await store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated });
   }
+  if (st && Array.isArray(st.accounts)) { const add = st.accounts.filter(a => typeof a === "string" && a.trim() && !accounts.includes(a)).map(a => a.trim().slice(0, 60)); if (add.length) { accounts.push(...add); await store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }) } }
   syncMeta.recv = new Date().toISOString(); await store.setMeta("sync", syncMeta);
   rebuild();
   return { added, updated, removed, photos };
@@ -403,7 +419,8 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
   try {
     deviceId = await store.getMeta("device"); if (!deviceId) { deviceId = Math.random().toString(36).slice(2, 10); await store.setMeta("device", deviceId) }
     const st = await store.getMeta("settings");
-    if (st && Array.isArray(st.categories) && st.categories.length) { cats.g = st.categories.map(c => ({ ...c, color: softColor(c.color) })); if (Array.isArray(st.incomeCats) && st.incomeCats.length) cats.i = st.incomeCats.map(c => ({ ...c, color: softColor(c.color) })); settingsUpdated = st.updated || "" }
+    if (st && Array.isArray(st.categories) && st.categories.length) { cats.g = st.categories.map(c => ({ ...c, color: softColor(c.color) })); if (Array.isArray(st.incomeCats) && st.incomeCats.length) cats.i = st.incomeCats.map(c => ({ ...c, color: softColor(c.color) })); settingsUpdated = st.updated || ""; if (Array.isArray(st.accounts) && st.accounts.length) { accounts = st.accounts.slice(); for (const a of ACC_DEF) if (!accounts.includes(a)) accounts.push(a) } }
+    lastAcc = (await store.getMeta("lastAcc")) || "";
     syncMeta = (await store.getMeta("sync")) || {};
     for (const x of await store.allItems()) allItems.set(x.id, x);
     me = await store.getMeta("me");

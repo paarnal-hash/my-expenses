@@ -61,7 +61,7 @@ input,select{border:2px solid var(--line);border-radius:12px;padding:10px 12px;f
 .months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:150px;margin-top:10px}
 .months div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:13px;color:var(--soft)}
 .months i{display:block;background:var(--teal2);border-radius:8px 8px 3px 3px;min-height:3px;margin-bottom:4px}
-.filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr 1.3fr;gap:10px}
 .cats .cr{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.4fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .cats .sw{width:34px;height:34px;border-radius:50%;border:3px solid var(--card);box-shadow:0 0 0 2px var(--line)}
 .empty{text-align:center;padding:24px;color:var(--soft)}
@@ -112,3 +112,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .who2{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.who2 button{flex:1;min-width:120px}
 .check{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px}.check input{width:22px;height:22px;min-height:0}
 .warnbar{background:#1d2233;color:#c9d4ff;border-radius:14px;padding:12px 16px;margin-bottom:16px}
+
+.acct{width:100%;border-collapse:collapse;font-size:15px}.acct td,.acct th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.acct th{font-size:13px;color:var(--soft);font-weight:700}.acct td:first-child,.acct th:first-child{text-align:left;white-space:normal}
+@media(max-width:600px){.filters input{grid-column:1/-1}.acct{font-size:14px}}
