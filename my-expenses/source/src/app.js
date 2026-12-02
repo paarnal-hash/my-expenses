@@ -2,6 +2,7 @@
 import { store } from "./store.js";
 import { ocr, parseReceiptText } from "./receipt.js";
 import { sfDefault, sfRows } from "./simplifi.js";
+import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -390,8 +391,72 @@ const sfCatOf = r => { const d = sfDefault(r.cat, r.payee, r.excl); return hasCa
 $("#impPick").onclick = () => $("#impFile").click();
 $("#impFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try { sfData = sfRows(await f.text()); sfOver = {}; drawImport() } catch { $("#impStatus").textContent = "I didn't recognize that file. It should be the Simplifi transactions CSV."; $("#impStatus").classList.add("show") }
+  const text = await f.text(); const head = text.slice(0, 400).toLowerCase();
+  if (/payee/.test(head) && /category/.test(head) && /exclusion|reviewed/.test(head)) { try { sfData = sfRows(text); sfOver = {}; csvState = null; drawImport(); return } catch { } }
+  try { const r = readBankCSV(text, f.name); csvState = { ...r, name: f.name, acc: guessAcc(f.name, r.fmt), from: `${new Date().getFullYear()}-01-01`, over: {} }; drawCsv() }
+  catch { $("#impStatus").textContent = "I couldn't read that file. Download it from your bank as CSV (not PDF or Excel) and try again."; $("#impStatus").classList.add("show"); $("#impOut").innerHTML = "" }
 };
+
+/* ---------- any bank / card CSV ---------- */
+let csvState = null;
+function guessAcc(name, fmt) {
+  const n = name.toLowerCase(), A = allAccounts();
+  const pick = re => A.find(a => re.test(a)) || "";
+  return /7592/.test(n) ? pick(/7592/) : /2865/.test(n) ? pick(/2865/) : /costco/.test(n) ? pick(/costco/i) : /chase|2513/.test(n) || fmt === "Chase card" ? pick(/chase/i) : /8903/.test(n) ? pick(/8903/) : /dcu.*sav/.test(n) ? pick(/dcu.*sav/i) : /dcu/.test(n) ? pick(/dcu.*check/i) : /xmoney|x money/.test(n) ? pick(/x money/i) : /fidelity/.test(n) || fmt === "Fidelity" ? pick(/fidelity cash/i) : "";
+}
+function learnedCats() { const m = {}; for (const x of allItems.values()) { if (x.deleted || x.kind !== "g" || !x.merchant) continue; const k = mkey(x.merchant); if (!k) continue; (m[k] = m[k] || {})[x.cat] = (m[k][x.cat] || 0) + 1 } const best = {}; for (const [k, c] of Object.entries(m)) best[k] = Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]; return best }
+function csvGuess(row, isCard, learned) {
+  const d = row.desc.toLowerCase();
+  if (row.cents > 0 && !isCard) {
+    if (/berenice|medina gomez|mami/.test(d)) return "i:mami";
+    if (/payroll|salary|paycheck|direct dep/.test(d)) return "i:salario";
+    if (/dividend|interest|cash back|reward/.test(d)) return "i:intereses";
+    if (/bonus/.test(d)) return "i:bonos";
+    return "i:otros";
+  }
+  const k = mkey(row.desc); if (learned[k]) return "g:" + learned[k];
+  const BUILTIN = [[/shell|speedway|mobil|sunoco|exxon|citgo|gulf|chevron|\bbp\b|marathon|costco gas|fuel|e-?z ?pass|fast ?lane|parking|uber|lyft/, "carro"], [/cvs|walgreens|rite aid|pharmacy|cost plus drug|optum|doctor|medical|clinic|dental/, "salud"], [/whole ?f|trader joe|market basket|wegmans|hannaford|stop ?& ?shop|star market|aldi|publix|costco whse|wilson farm/, "super"], [/netflix|spotify|hulu|disney|youtube|google one|icloud|apple\.com|prime video|openai|claude|chatgpt/, "suscripciones"], [/restaurant|cafe|coffee|starbucks|dunkin|pizza|grill|bar\b|kitchen|taqueria|sushi|burger|eataly/, "restaurantes"], [/total wine|liquor|wine|spirits/, "vino"], [/eversource|national grid|ngrid|water|conservice/, "servicios"], [/verizon|comcast|xfinity|at&t|t-mobile/, "internet"], [/udemy|coursera|course|school|tuition/, "educacion"]];
+  for (const [re, c] of BUILTIN) if (re.test(d) && cats.g.some(x => x.id === c)) return "g:" + c;
+  const c = cats.g.find(c => c.id !== "otros" && [c.name, ...(c.hint || "").split(",")].some(h => { h = h.trim().toLowerCase(); return h.length > 2 && new RegExp("\\b" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(d) }));
+  return "g:" + (c ? c.id : "otros");
+}
+function csvPlan() {
+  const S = csvState, isCard = accInfo(S.acc || "").t === "card", learned = learnedCats();
+  const mine = [...allItems.values()].filter(x => !x.deleted && accName(x.account) === S.acc);
+  const used = new Set(), res = { add: [], have: [], skip: [], old: [] };
+  for (const r of S.rows) {
+    if (r.date < S.from) { res.old.push(r); continue }
+    if (r.skip) { res.skip.push(r); continue }
+    const exp = -r.cents, t = new Date(r.date).getTime();
+    const hit = mine.find(x => !used.has(x.id) && (x.kind === "g" ? x.cents === exp : x.cents === r.cents) && Math.abs(new Date(x.date).getTime() - t) <= 4 * 864e5);
+    if (!hit && r.cents < 0) { const same = mine.filter(x => !used.has(x.id) && x.kind === "g" && Math.abs(new Date(x.date).getTime() - t) <= 864e5); outer: for (let i = 0; i < same.length; i++) for (let j = i + 1; j < same.length; j++) if (same[i].cents + same[j].cents === exp) { used.add(same[i].id); used.add(same[j].id); res.have.push(r); r._done = 1; break outer } if (r._done) continue }
+    if (hit) { used.add(hit.id); res.have.push(r); continue }
+    res.add.push({ ...r, cat: S.over[r.key] || csvGuess(r, isCard, learned) });
+  }
+  return res;
+}
+function drawCsv() {
+  const S = csvState; if (!S) return; const st = $("#impStatus"); st.classList.add("show");
+  const P = csvPlan(), nG = P.add.filter(r => r.cat.startsWith("g:")), nI = P.add.filter(r => r.cat.startsWith("i:"));
+  st.textContent = `This looks like a ${S.fmt} file with ${S.rows.length} transactions.`;
+  const opt = sel => ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}" ${sel === k + ":" + c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
+  $("#impOut").innerHTML = `<div class="row"><label style="flex:1;min-width:200px">Which account is it?<select id="csvAcc"><option value="">Choose…</option>${allAccounts().map(a => `<option ${a === S.acc ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></label><label style="flex:1;min-width:160px">Starting from<input id="csvFrom" type="date" value="${S.from}"></label></div>
+  ${S.acc ? `<div class="bstat ok small">${P.add.length} new to add (${nG.length} expenses, ${nI.length} income) · ${P.have.length} already in the app · ${P.skip.length} skipped (card payments, transfers, investments, pending)${P.old.length ? ` · ${P.old.length} before ${S.from}` : ""}</div>
+  ${P.add.length ? `<p class="muted small">Check the category of each one before importing. Money going out is an expense; money coming back to a card is a refund.</p><ul class="list">${P.add.slice(0, 300).map(r => `<li style="display:flex;gap:10px;align-items:center;cursor:default"><span class="t" style="flex:1;min-width:0"><b>${esc(niceMerchant(r.desc))}</b><span class="muted small">${r.date} · ${esc(r.desc.slice(0, 70))}</span><select data-ck="${r.key}" style="margin-top:6px">${opt(r.cat)}</select></span><span class="amt ${r.cents > 0 ? "inc" : ""}">${r.cents > 0 ? "+" : ""}${money(Math.abs(r.cents))}</span></li>`).join("")}${P.add.length > 300 ? `<li class="empty">Showing 300 of ${P.add.length}; the rest use the suggested category.</li>` : ""}</ul>
+  <div class="row"><button class="btn main" id="csvGo" type="button">Add ${P.add.length} new entries</button></div>` : '<p class="muted">Nothing new: everything in this file is already in the app. 👍</p>'}` : '<p class="muted">Choose the account so I can check what\'s new.</p>'}`;
+}
+$("#impOut").addEventListener("change", e => {
+  if (!csvState) return;
+  if (e.target.id === "csvAcc") { csvState.acc = e.target.value; drawCsv() } else if (e.target.id === "csvFrom") { csvState.from = e.target.value || "2000-01-01"; drawCsv() } else if (e.target.dataset.ck) csvState.over[e.target.dataset.ck] = e.target.value;
+}, true);
+$("#impOut").addEventListener("click", async e => {
+  if (e.target.id !== "csvGo" || !csvState) return; const b = e.target; b.disabled = true;
+  const P = csvPlan(), now = new Date().toISOString(), S = csvState;
+  const items = P.add.map(r => { const [k, cat] = r.cat.split(":"); const refund = k === "g" && r.cents > 0; return { id: "csv-" + r.key + "-" + fnvAcc(S.acc), kind: k, cents: k === "g" ? -r.cents : r.cents, merchant: niceMerchant(r.desc), cat, date: r.date, y: +r.date.slice(0, 4), note: [refund ? "Refund" : "", r.desc].filter(Boolean).join(" · ").slice(0, 200), receipt: null, src: "csv", account: S.acc, by: me, deleted: false, created: now, updated: now } }).filter(x => !allItems.has(x.id));
+  try { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild(); $("#impStatus").textContent = `Done! Added ${items.length} entries to ${S.acc}.`; csvState = null; $("#impOut").innerHTML = "" }
+  catch (err) { console.warn(err); b.disabled = false; b.textContent = "Something failed. Tap again (nothing is duplicated)." }
+}, true);
+const fnvAcc = a => { let h = 0x811c9dc5; for (let i = 0; i < a.length; i++) { h ^= a.charCodeAt(i); h = Math.imul(h, 0x01000193) } return (h >>> 0).toString(36).slice(0, 4) };
 function drawImport() {
   const kept = sfData.filter(sfCatOf), skip = sfData.length - kept.length;
   const st = $("#impStatus"); st.classList.add("show");
