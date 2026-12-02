@@ -53,7 +53,7 @@ const sum = a => a.reduce((s, e) => s + (e.cents || 0), 0);
 const byDate = (a, b) => b.date.localeCompare(a.date) || String(b.created).localeCompare(String(a.created));
 
 /* ---------- views ---------- */
-const VIEWS = ["add", "summary", "budget", "accounts", "invested", "activity", "share", "settings"];
+const VIEWS = ["add", "summary", "versus", "budget", "accounts", "invested", "activity", "share", "settings"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "add";
   VIEWS.forEach(x => $("#v-" + x).hidden = x !== v); document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v)); render();
@@ -120,6 +120,18 @@ function renderMami(G, I) {
   const ent = Object.entries(by).sort((a, b) => b[1] - a[1]), max = Math.max(...ent.map(x => x[1]), 1), col = catOf("g", "mami").color;
   $("#mBars").innerHTML = ent.length ? '<h3 style="margin:14px 0 4px">What we spent on her</h3>' + ent.map(([n, v]) => `<div class="bar" style="cursor:default"><span class="nm">${esc(n)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, v) / max * 100)}%;background:${esc(col)}"></span></span><span class="amt">${money(v)}</span></div>`).join("") : "";
 }
+function renderVersus(G, I) {
+  const cy = new Date().getFullYear(), cm = new Date().getMonth(); let yh = ""; for (let y = cy; y >= cy - 6; y--) yh += `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`; $("#vYear").innerHTML = yh;
+  const inn = sum(I), out = sum(G), diff = inn - out, rate = inn > 0 ? diff / inn : 0;
+  const mi = new Array(12).fill(0), mo = new Array(12).fill(0); I.forEach(e => mi[+e.date.slice(5, 7) - 1] += e.cents); G.forEach(e => mo[+e.date.slice(5, 7) - 1] += e.cents);
+  const last = year === cy ? cm : 11, months = [...Array(last + 1).keys()], full = months.filter(m => year !== cy || m < cm);
+  const avgI = full.length ? Math.round(full.reduce((s, m) => s + mi[m], 0) / full.length) : 0, avgO = full.length ? Math.round(full.reduce((s, m) => s + mo[m], 0) / full.length) : 0;
+  $("#vTitle").textContent = "Income vs Spend · " + year;
+  $("#vTop").innerHTML = `<div class="bstat ${diff >= 0 ? "ok" : "bad"}">${diff >= 0 ? `You kept ${money(diff)} of what came in (${Math.round(rate * 100)}%).` : `You spent ${money(-diff)} more than what came in.`}</div>
+  <div class="big"><div><span class="muted">Came in</span><b class="inc">${money(inn)}</b>${full.length ? `<span class="muted small">avg ${money(avgI)}/month</span>` : ""}</div><div><span class="muted">Went out</span><b>${money(out)}</b>${full.length ? `<span class="muted small">avg ${money(avgO)}/month</span>` : ""}</div><div><span class="muted">${diff >= 0 ? "Kept" : "Overspent"}</span><b class="${diff >= 0 ? "inc" : "neg"}">${money(Math.abs(diff))}</b>${full.length ? `<span class="muted small">avg ${money(avgI - avgO)}/month</span>` : ""}</div></div>`;
+  const mx = Math.max(1, ...months.map(m => Math.max(mi[m], mo[m])));
+  $("#vMonths").innerHTML = `<table class="acct vs"><thead><tr><th>Month</th><th>Came in</th><th>Went out</th><th>Difference</th></tr></thead><tbody>` + months.slice().reverse().map(m => { const d = mi[m] - mo[m]; return `<tr><td><b>${MESL[m]}</b>${year === cy && m === cm ? ' <span class="pill">Now</span>' : ""}<span class="vbar"><i class="in" style="width:${Math.max(0, mi[m]) / mx * 100}%"></i><i class="out" style="width:${Math.max(0, mo[m]) / mx * 100}%"></i></span></td><td class="inc">${money(mi[m])}</td><td>${money(mo[m])}</td><td class="${d >= 0 ? "inc" : "neg"}">${d >= 0 ? "+" : "−"}${money(Math.abs(d))}</td></tr>` }).join("") + `</tbody></table>`;
+}
 function render() {
   if (!me) return;
   const now = new Date(), cm = now.getMonth(), cy = now.getFullYear(), G = data.g, I = data.i;
@@ -144,7 +156,7 @@ function render() {
   const fa = $("#fAcc").value; $("#fAcc").innerHTML = '<option value="">All accounts</option>' + allAccounts().map(a => `<option>${esc(a)}</option>`).join("") + '<option value="__none">No account</option>'; $("#fAcc").value = fa;
   const byAcc = {}; for (const e of [...G, ...I]) { const a = accName(e.account) || "No account"; const r = (byAcc[a] = byAcc[a] || { i: 0, g: 0, n: 0 }); r[e.kind] += e.cents; r.n++ }
   $("#accTable").innerHTML = Object.keys(byAcc).length ? `<table class="acct"><thead><tr><th>Account</th><th>Came in</th><th>Went out</th></tr></thead><tbody>` + Object.entries(byAcc).sort((a, b) => (b[1].g + b[1].i) - (a[1].g + a[1].i)).map(([a, r]) => `<tr><td>${esc(a)} <span class="muted">· ${r.n}</span></td><td class="inc">${r.i ? money(r.i) : "–"}</td><td>${r.g ? money(r.g) : "–"}</td></tr>`).join("") + `</tbody></table>` : '<p class="muted">Nothing yet this year.</p>';
-  renderAccounts(G, I); renderMami(G, I); if (location.hash === "#budget") renderBudget(); if (location.hash === "#invested") renderInvest();
+  renderAccounts(G, I); renderMami(G, I); renderVersus(G, I); if (location.hash === "#budget") renderBudget(); if (location.hash === "#invested") renderInvest();
   const cnt = {}; for (const x of allItems.values()) if (!x.deleted) { const a = accName(x.account); if (a) cnt[a] = (cnt[a] || 0) + 1 }
   $("#accList").innerHTML = allAccounts().filter(a => !cnt[a]).map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
   const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
@@ -295,6 +307,7 @@ document.querySelectorAll("#bars,#ibars").forEach(b => b.addEventListener("click
 $("#fKind").addEventListener("click", e => { if (e.target.dataset.k == null) return; fKind = e.target.dataset.k; $("#fCat").value = ""; render() });
 ["#q", "#fCat", "#fMonth", "#fAcc"].forEach(s => $(s).addEventListener("input", render));
 $("#yearSel").addEventListener("change", e => { year = +e.target.value; rebuild() });
+$("#vYear").addEventListener("change", e => { year = +e.target.value; rebuild() });
 function openEdit(k, id) {
   const x = data[k].find(e => e.id === id); if (!x) return; let nk = k;
   const draw = () => {

@@ -15,13 +15,14 @@
   <div class="toprow"><h1>Spendosaurus</h1><div class="who" id="who"></div></div>
   <div class="stats">
     <div><b id="sMonth">$0</b><span id="sMonthL">spent this month</span></div>
-    <div><b id="sOut">$0</b><span id="sOutL">spent this year</span></div>
-    <div><b id="sIn">$0</b><span id="sInL">came in this year</span></div>
+    <div hidden><b id="sOut">$0</b><span id="sOutL">spent this year</span></div>
+    <div hidden><b id="sIn">$0</b><span id="sInL">came in this year</span></div>
     <div id="sNetW"><b id="sNet">$0</b><span id="sNetL">left over</span></div>
   </div>
   <nav>
     <a href="#add" data-v="add"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</a>
     <a href="#summary" data-v="summary"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Summary</a>
+    <a href="#versus" data-v="versus"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg>Income vs Spend</a>
     <a href="#budget" data-v="budget"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Budget</a>
     <a href="#accounts" data-v="accounts"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Accounts</a>
     <a href="#invested" data-v="invested"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>Invested</a>
@@ -113,8 +114,20 @@
     <p class="muted" style="margin-top:0">What came in and went out of each account and card this year.</p>
     <div id="accTable"></div>
   </div>
+</section>
+
+<section id="v-versus" hidden>
+  <div class="card">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h2 style="margin:0" id="vTitle">Income vs Spend</h2><select id="vYear" style="width:auto" aria-label="Year"></select></div>
+    <div id="vTop"></div>
+    <p class="muted small" style="margin-bottom:0">The home sale isn't counted here: that money is invested (see the Invested tab).</p>
+  </div>
   <div class="card">
     <h2>Month by month</h2>
+    <div id="vMonths"></div>
+  </div>
+  <div class="card">
+    <h2>At a glance</h2>
     <div class="months" id="months"></div>
     <div class="legend"><span><i class="dot" style="background:var(--ok)"></i>Came in</span><span><i class="dot" style="background:var(--coral)"></i>Went out</span></div>
   </div>
