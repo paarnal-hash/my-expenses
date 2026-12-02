@@ -71,6 +71,7 @@ function showList(k) {
   $("#lList").onclick = e => { const li = e.target.closest("li[data-id]"); if (li) openEdit(li.dataset.k, li.dataset.id) };
   if (!$("#dlg").open) $("#dlg").showModal();
 }
+$("#sLeft").addEventListener("click", () => { location.hash = "budget"; scrollTo(0, 0) });
 document.addEventListener("click", e => { const t = e.target.closest("[data-list]"); if (t && !e.target.closest("button,input,select")) { e.preventDefault(); e.stopPropagation(); showList(t.dataset.list) } }, true);
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.list) showList(e.target.dataset.list) });
 function row(e) {
@@ -149,10 +150,11 @@ function render() {
   if (!me) return;
   const now = new Date(), cm = now.getMonth(), cy = now.getFullYear(), G = data.g, I = data.i;
   const out = sum(G), inn = sum(I), net = inn - out;
-  for (const k in LISTS) delete LISTS[k]; { const L = year === cy ? G.filter(e => +e.date.slice(5, 7) === cm + 1) : []; $("#sMonth").textContent = money(sum(L)); $("#sMonth").dataset.list = reg("Spent in " + MESL[cm], L); $("#sMonth").classList.add("tapn") } $("#sMonthL").textContent = "spent in " + MESL[cm];
+  for (const k in LISTS) delete LISTS[k]; { const L = year === cy ? G.filter(e => +e.date.slice(5, 7) === cm + 1) : []; $("#sMonth").textContent = money(sum(L)); $("#sMonth").dataset.list = reg("Spent so far in " + MESL[cm], L); $("#sMonth").classList.add("tapn");
+    const capM = budget.cap || 1076826, lft = capM - sum(L); $("#sLeft").textContent = lft >= 0 ? money(lft) : "−" + money(-lft); $("#sLeft").className = "tapn " + (lft < 0 ? "neg" : lft < capM * 0.15 ? "warnc" : "incc"); $("#sLeftL").textContent = lft >= 0 ? `Left to spend in ${MESL[cm]} · of ${money(capM)}` : `Over the ${MESL[cm]} limit of ${money(capM)}` } $("#sMonthL").textContent = "Spent so far in " + MESL[cm];
   $("#sOut").textContent = money(out); $("#sOutL").textContent = "spent " + (year === cy ? "this year" : "in " + year);
   $("#sIn").textContent = money(inn); $("#sInL").textContent = "came in " + (year === cy ? "this year" : "in " + year);
-  { const mm = mmCash(); $("#sNet").textContent = mm ? money(mm.cents) : "–"; $("#sNet").dataset.list = reg("Fidelity Cash Management · " + year, [...G, ...I].filter(e => accName(e.account) === "Fidelity Cash Management")); $("#sNet").classList.add("tapn"); $("#sNetL").textContent = "cash in Fidelity money market" + (mm ? " · " + fmtAsOf(mm.asOf) : ""); $("#sNetW").className = "pos" }
+  { const mm = mmCash(); $("#sNet").textContent = mm ? money(mm.cents) : "–"; $("#sNet").dataset.list = reg("Fidelity Cash Management · " + year, [...G, ...I].filter(e => accName(e.account) === "Fidelity Cash Management")); $("#sNet").classList.add("tapn"); $("#sNetL").textContent = "Cash in Fidelity money market" + (mm ? " · " + fmtAsOf(mm.asOf) : ""); $("#sNetW").className = "pos" }
   $("#recent").innerHTML = [...G, ...I].sort(byDate).slice(0, 6).map(row).join("") || `<li class="empty">Nothing here yet. Add your first one above!</li>`;
   let yh = ""; for (let y = cy; y >= cy - 6; y--) yh += `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`; $("#yearSel").innerHTML = yh;
   $("#rTitle").textContent = "Your " + year; $("#rIn").innerHTML = tap(reg("Came in · " + year, I), money(inn)); $("#rOut").innerHTML = tap(reg("Went out · " + year, G), money(out)); $("#rNet").innerHTML = tap(reg("Everything · " + year, [...G, ...I]), money(net)); $("#rNet").className = net >= 0 ? "inc" : "";
