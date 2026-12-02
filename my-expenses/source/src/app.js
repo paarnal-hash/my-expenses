@@ -60,7 +60,24 @@ function route() {
   VIEWS.forEach(x => $("#v-" + x).hidden = x !== v); document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v)); render();
 }
 addEventListener("hashchange", route);
-const catOptions = (k, sel) => cats[k].map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+const GROUPS = [
+  { id: "home", name: "Home", color: "#4da3ff", cats: ["vivienda", "servicios", "internet", "casa", "mudanza"] },
+  { id: "food", name: "Food & drink", color: "#4cf0a6", cats: ["super", "restaurantes", "vino", "hallacas-2026"] },
+  { id: "car", name: "Car & transport", color: "#a78bfa", cats: ["carro"] },
+  { id: "mami", name: "Mami", color: "#fb923c", cats: ["mami"] },
+  { id: "health", name: "Health & personal care", color: "#f472b6", cats: ["salud", "personal"] },
+  { id: "shop", name: "Shopping & gifts", color: "#67e8f9", cats: ["compras", "regalos"] },
+  { id: "fun", name: "Travel & fun", color: "#ffc75f", cats: ["viajes", "deporte"] },
+  { id: "bills", name: "Subscriptions & insurance", color: "#a3e635", cats: ["suscripciones", "seguros"] },
+  { id: "edu", name: "Education", color: "#c084fc", cats: ["educacion"] },
+  { id: "tax", name: "Taxes & fees", color: "#94a3b8", cats: ["impuestos"] },
+  { id: "other", name: "Other", color: "#64748b", cats: ["otros"] }];
+const groupOf = (k, id) => { if (k !== "g") { const c = catOf(k, id); return { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 } } const c = catOf("g", id), g = GROUPS.find(g => g.cats.includes(c.id)); return g || { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 } };
+const groupList = () => { const out = GROUPS.map(g => ({ ...g, cats: g.cats.filter(id => cats.g.some(c => c.id === id)) })).filter(g => g.cats.length); for (const c of cats.g) if (!GROUPS.some(g => g.cats.includes(c.id))) out.splice(out.length - 1, 0, { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 }); return out };
+const subName = (g, c) => g.cats.length > 1 ? c.name : "";
+const catLabel = e => { const g = groupOf(e.kind, e.cat), c = catOf(e.kind, e.cat), d = typeof subOf === "function" ? subOf(e) : ""; return e.kind !== "g" ? c.name + (d ? " › " + d : "") : g.name + (d ? " › " + d : g.cats.length > 1 ? " › " + c.name : "") };
+const catOptions = (k, sel) => k !== "g" ? cats[k].map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("") : groupList().map(g => `<optgroup label="${esc(g.name)}">${g.cats.map(id => catOf("g", id)).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(g.cats.length > 1 ? c.name : g.name)}</option>`).join("")}</optgroup>`).join("");
+const grpFilterOpts = pre => groupList().filter(g => g.cats.length > 1).map(g => `<option value="${pre}grp~${g.id}">All of ${esc(g.name)}</option>`).join("");
 const LISTS = {}; let listSeq = 0;
 function reg(title, items) { const k = "L" + (++listSeq); LISTS[k] = { title, items }; return k }
 const tap = (k, inner) => `<span class="tapn" data-list="${k}" role="button" tabindex="0">${inner}</span>`;
@@ -93,7 +110,12 @@ function subOf(e) { if (e.sub) return e.sub; if (e.cat === "mami" && e.kind === 
 const subs = cat => { const m = new Map(); for (const e of allItems.values()) if (!e.deleted && e.cat === cat) { const s = subOf(e); if (s) m.set(s.toLowerCase(), s) } return [...m.values()].sort() };
 function row(e) {
   const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i", sub = subOf(e);
-  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(c.color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(c.name)}${sub ? " › " + esc(sub) : ""} · ${MES[+m - 1]} ${+d}${e.note && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))} · ${MES[+m - 1]} ${+d}${e.note && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+}
+function gbars(list, label) {
+  const by = {}; list.forEach(e => { const g = groupOf("g", e.cat); (by[g.id] ||= { g, t: 0, ents: [], sub: {} }); by[g.id].t += e.cents; by[g.id].ents.push(e); const sn = g.cats.length > 1 ? catOf("g", e.cat).name : subOf(e); if (sn) by[g.id].sub[sn] = (by[g.id].sub[sn] || 0) + e.cents });
+  const s = Object.values(by).sort((a, b) => b.t - a.t), max = Math.max(...s.map(x => x.t), 1);
+  return s.map(x => { const subs = Object.entries(x.sub).sort((a, b) => b[1] - a[1]); return `<div class="gbar" data-list="${reg(x.g.name + " · " + label, x.ents.sort(byDate))}" role="button" tabindex="0"><span class="nm"><span class="dot" style="background:${x.g.color}"></span><b>${esc(x.g.name)}</b></span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, x.t) / max * 100)}%;background:${x.g.color}"></span></span><span class="amt">${money(x.t)}</span>${subs.length > 1 || (subs.length && x.g.cats.length > 1) ? `<span class="gsub small">${subs.slice(0, 4).map(([n, v]) => `${esc(n)} ${money(v)}`).join(" · ")}${subs.length > 4 ? ` · +${subs.length - 4} more` : ""}</span>` : ""}</div>` }).join("") || '<p class="muted">Nothing yet this year.</p>';
 }
 function bars(k, list) {
   const by = {}; list.forEach(e => { const id = catOf(k, e.cat).id; by[id] = (by[id] || 0) + e.cents });
@@ -182,12 +204,12 @@ function render() {
   const mo = new Array(12).fill(0), mi = new Array(12).fill(0); G.forEach(e => mo[+e.date.slice(5, 7) - 1] += e.cents); I.forEach(e => mi[+e.date.slice(5, 7) - 1] += e.cents);
   const active = mo.filter(x => x > 0).length || 1;
   $("#rSub").textContent = G.length ? `${G.length} expenses. Monthly average: ${money(Math.round(out / active))}. Tap a category to see the details.` : "";
-  $("#bars").innerHTML = bars("g", G); $("#ibars").innerHTML = bars("i", I);
+  $("#bars").innerHTML = gbars(G, String(year)); $("#ibars").innerHTML = bars("i", I);
   const mm = Math.max(...mo, ...mi, 1);
   $("#months").innerHTML = mo.map((v, i) => `<div title="${MESL[i]}: in ${money(mi[i])}, out ${money(v)}"><span class="mb"><i class="in" style="height:${Math.max(0, mi[i]) / mm * 100}%"></i><i class="out" style="height:${Math.max(0, v) / mm * 100}%"></i></span>${MES[i]}</div>`).join("");
   document.querySelectorAll("#fKind button").forEach(b => b.classList.toggle("on", b.dataset.k === fKind));
   const fc = $("#fCat").value, fm = $("#fMonth").value;
-  $("#fCat").innerHTML = '<option value="">All categories</option>' + (fKind ? catOptions(fKind, "") : '<option value="any:mami">Mami (gave us + spent on her)</option>' + ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")); $("#fCat").value = fc;
+  $("#fCat").innerHTML = '<option value="">All categories</option>' + (fKind ? (fKind === "g" ? grpFilterOpts("") : "") + catOptions(fKind, "") : grpFilterOpts("g:") + '<option value="any:mami">Mami (gave us + spent on her)</option>' + groupList().map(g => `<optgroup label="${esc(g.name)}">${g.cats.map(id => catOf("g", id)).map(c => `<option value="g:${esc(c.id)}">${esc(g.cats.length > 1 ? c.name : g.name)}</option>`).join("")}</optgroup>`).join("") + `<optgroup label="Income">${cats.i.map(c => `<option value="i:${esc(c.id)}">${esc(c.name)}</option>`).join("")}</optgroup>`); $("#fCat").value = fc;
   $("#fMonth").innerHTML = '<option value="">All of ' + year + "</option>" + MESL.map((m, i) => `<option value="${i + 1}">${m}</option>`).join(""); $("#fMonth").value = fm;
   const fa = $("#fAcc").value; $("#fAcc").innerHTML = '<option value="">All accounts</option>' + allAccounts().map(a => `<option>${esc(a)}</option>`).join("") + '<option value="__none">No account</option>'; $("#fAcc").value = fa;
   const byAcc = {}; for (const e of [...G, ...I]) { const a = accName(e.account) || "No account"; const r = (byAcc[a] = byAcc[a] || { i: 0, g: 0, n: 0 }); r[e.kind] += e.cents; r.n++ }
@@ -218,7 +240,7 @@ function filtered() {
   let fc = $("#fCat").value; const fm = $("#fMonth").value, q = $("#q").value.trim().toLowerCase(), fa = $("#fAcc").value;
   let fk = fKind; if (!fKind && fc) [fk, fc] = fc.split(":");
   const pool = fKind ? data[fKind] : (fc && fk !== "any" ? data[fk] : [...data.g, ...data.i]);
-  return pool.filter(e => (!fc || catOf(e.kind, e.cat).id === fc) && (!fm || +e.date.slice(5, 7) === +fm) && (!fa || (fa === "__none" ? !accName(e.account) : accName(e.account) === fa)) && (!q || ((e.merchant || "") + " " + (e.note || "") + " " + catOf(e.kind, e.cat).name).toLowerCase().includes(q))).sort(byDate);
+  return pool.filter(e => (!fc || (fc.startsWith("grp~") ? e.kind === "g" && groupOf("g", e.cat).id === fc.slice(4) : catOf(e.kind, e.cat).id === fc)) && (!fm || +e.date.slice(5, 7) === +fm) && (!fa || (fa === "__none" ? !accName(e.account) : accName(e.account) === fa)) && (!q || ((e.merchant || "") + " " + (e.note || "") + " " + catOf(e.kind, e.cat).name + " " + catLabel(e)).toLowerCase().includes(q))).sort(byDate);
 }
 
 /* ---------- parsing ---------- */
@@ -622,15 +644,15 @@ function renderMonthPie() {
   const B = budCompute(pieMonth);
   const PC = ["#4da3ff", "#4cf0a6", "#fb923c", "#a78bfa", "#ffc75f", "#f472b6", "#67e8f9", "#a3e635"], mName = MESL[B.M - 1] + " " + B.Y;
     const all = B.Q.flatMap(Qd => [...Qd.exp.flatMap(l => l.ents), ...Qd.unplanned].map(e => ({ e, q: Qd.q }))).filter(x => x.e.kind === "g" && x.e.cents > 0);
-    const g = {}; for (const { e, q } of all) { const k = e.cat || "otros"; (g[k] ||= { k, name: catOf("g", k).name, t: 0, q1: 0, q2: 0, ents: [] }); g[k].t += e.cents; g[k]["q" + q] += e.cents; g[k].ents.push(e) }
+    const g = {}; for (const { e, q } of all) { const gr = groupOf("g", e.cat), k = gr.id; (g[k] ||= { k, name: gr.name, gc: gr.color, multi: gr.cats.length > 1, t: 0, q1: 0, q2: 0, ents: [] }); g[k].t += e.cents; g[k]["q" + q] += e.cents; g[k].ents.push(e) }
     let G = Object.values(g).sort((a, b) => b.t - a.t);
     if (G.length > 8) { const rest = G.slice(7); G = G.slice(0, 7); G.push({ k: "_rest", name: `Everything else (${rest.length})`, t: sum(rest.map(r => ({ cents: r.t }))), q1: rest.reduce((s, r) => s + r.q1, 0), q2: rest.reduce((s, r) => s + r.q2, 0), ents: rest.flatMap(r => r.ents), other: 1, names: rest.map(r => r.name).join(", ") }) }
     const tot = G.reduce((s, x) => s + x.t, 0);
     $("#bPieH").textContent = `Where the money went`;
     if (!tot) $("#bPie").innerHTML = `<p class="muted">No spending yet in ${esc(mName)}.</p>`;
-    else { let cum = 0; const segs = G.map((x, i) => { x.c = x.other ? "#64748b" : PC[i % PC.length]; x.p = x.t / tot * 100; x.key = reg(x.name + " · " + mName, x.ents.sort((a, b) => b.date.localeCompare(a.date))); const gap = G.length > 1 && x.p > 1.2 ? 0.6 : 0, s = `<circle class="pseg" data-list="${x.key}" r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c}" stroke-width="6.2" stroke-dasharray="${Math.max(0.01, x.p - gap)} ${100 - x.p + gap}" stroke-dashoffset="${25 - cum}"><title>${esc(x.name)} ${money(x.t)}</title></circle>`; cum += x.p; return s }).join("");
+    else { let cum = 0; const segs = G.map((x, i) => { x.c = x.other ? "#475569" : x.gc || PC[i % PC.length]; x.p = x.t / tot * 100; x.key = reg(x.name + " · " + mName, x.ents.sort((a, b) => b.date.localeCompare(a.date))); const gap = G.length > 1 && x.p > 1.2 ? 0.6 : 0, s = `<circle class="pseg" data-list="${x.key}" r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c}" stroke-width="6.2" stroke-dasharray="${Math.max(0.01, x.p - gap)} ${100 - x.p + gap}" stroke-dashoffset="${25 - cum}"><title>${esc(x.name)} ${money(x.t)}</title></circle>`; cum += x.p; return s }).join("");
       $("#bPie").innerHTML = `<div class="pie"><div class="pieW"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by category in ${esc(mName)}"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--line)" stroke-width="6.2"/>${segs}</svg><div class="pieC">${tap(reg("Spent · " + mName, all.map(x => x.e)), `<b>${money(tot)}</b>`)}<span>Quincena 1 + 2</span></div></div>
-      <ul class="pieL">${G.map(x => `<li data-list="${x.key}" role="button" tabindex="0"><i style="background:${x.c}"></i><span class="pn"><b>${esc(x.name)}</b>${(() => { if (x.other) return `<span class="pd small">${esc(x.names)}</span>`; const b = {}; x.ents.forEach(e => { const t = subOf(e); if (t) b[t] = (b[t] || 0) + e.cents }); const top = Object.entries(b).sort((a, c) => c[1] - a[1]); return top.length ? `<span class="pd small">${top.slice(0, 3).map(([t, v]) => `${esc(t)} ${money(v)}`).join(" · ")}${top.length > 3 ? ` · +${top.length - 3} more` : ""}</span>` : "" })()}<span class="muted small">Q1 ${money(x.q1)} · Q2 ${money(x.q2)}</span></span><span class="pv"><b>${money(x.t)}</b><span class="muted small">${x.p < 1 ? "<1" : Math.round(x.p)}%</span></span></li>`).join("")}</ul></div>
+      <ul class="pieL">${G.map(x => `<li data-list="${x.key}" role="button" tabindex="0"><span class="ph"><i style="background:${x.c}"></i><b class="pnm">${esc(x.name)}</b><b class="pamt">${money(x.t)}</b><span class="muted small ppc">${x.p < 1 ? "<1" : Math.round(x.p)}%</span></span><span class="pn">${(() => { if (x.other) return `<span class="pd small">${esc(x.names)}</span>`; const b = {}; x.ents.forEach(e => { const t = x.multi ? catOf("g", e.cat).name : subOf(e); if (t) (b[t] ||= []).push(e) }); const top = Object.entries(b).map(([t, es]) => [t, sum(es), es]).sort((a, c) => c[1] - a[1]); return top.length ? `<span class="pd small">${top.slice(0, 4).map(([t, v, es]) => `<span class="chip" data-list="${reg(x.name + " › " + t + " · " + mName, es)}" role="button" tabindex="0">${esc(t)} <b>${money(v)}</b></span>`).join("")}${top.length > 4 ? `<span class="muted">+${top.length - 4} more</span>` : ""}</span>` : "" })()}<span class="muted small">Q1 ${money(x.q1)} · Q2 ${money(x.q2)}</span></span></li>`).join("")}</ul></div>
       <p class="muted small" style="margin:10px 0 0">Tap a slice or a category to see its entries. Transfers, card payments and I bonds aren't counted.</p>` }
 
   { const mName = MESL[B.M - 1], bills = B.Q.flatMap(Qd => Qd.L.filter(l => l.t === "bill")).sort((a, b) => a.day - b.day || b.amt - a.amt);
@@ -770,6 +792,8 @@ $("#recvFile").onchange = async e => {
 const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#8c8c7a";
 // Categories added for the family after launch: each is added once on every device, and stays deleted if someone deletes it.
 const CAT_ADDS = [{ k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }];
+const CAT_RENAME = { vivienda: ["Housing (rent, mortgage, HOA)", "Rent & housing"], servicios: ["Utilities (power, water, gas)", "Utilities"] };
+async function renameCats() { const done = (await store.getMeta("catRen")) || 0; if (done >= 1) return; let ch = false; for (const [id, [from, to]] of Object.entries(CAT_RENAME)) { const c = cats.g.find(c => c.id === id); if (c && c.name === from && from !== to) { c.name = to; ch = true } } await store.setMeta("catRen", 1); if (ch) saveCats(true) }
 async function addNewCats() { const done = (await store.getMeta("catAdded")) || []; let add = false; for (const c of CAT_ADDS) { if (done.includes(c.id)) continue; done.push(c.id); if (cats[c.k].some(x => x.id === c.id)) continue; const i = cats[c.k].findIndex(x => x.id === "otros"); cats[c.k].splice(i < 0 ? cats[c.k].length : i, 0, { id: c.id, name: c.name, hint: c.hint, color: "#fb923c" }); add = true } await store.setMeta("catAdded", done); if (add) saveCats(true) }
 function ensureCats() { let add = false; for (const k of ["g", "i"]) { const have = new Set(cats[k].map(c => c.id)); const used = new Set([...allItems.values()].filter(x => x.kind === k && !x.deleted).map(x => x.cat)); const miss = DEF[k].filter(c => !have.has(c.id) && used.has(c.id)); if (miss.length) { add = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } } if (add) saveCats(true) }
 async function mergeIn(p) {
@@ -820,7 +844,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length && (bd.v || 1) >= BUD_V) budget = bd }
     balances = (await store.getMeta("balances")) || {};
     { const iv = await store.getMeta("invest"); if (iv && Array.isArray(iv.items)) invest = iv }
-    ensureCats(); await addNewCats();
+    ensureCats(); await addNewCats(); await renameCats();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
   if (!me) showApp(false);
