@@ -165,3 +165,5 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .acc .bal{font-size:14px;margin-top:3px}.acc .bal b{color:var(--ink)}.acc .bedit{margin-top:8px}
 .acc .bal b,.acc .bal button{display:inline!important}.acc .bal{display:block}
 .vs td{vertical-align:top}.vbar{display:block;margin-top:6px;max-width:220px}.vbar i{display:block;height:6px;border-radius:99px;margin-top:3px}.vbar .in{background:#4cf0a6}.vbar .out{background:#a78bfa}
+.tapn{cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:2px;text-underline-offset:4px;text-decoration-color:currentColor}.tapn:hover{opacity:.85}
+.stats b.tapn{cursor:pointer}#dlg{max-height:88vh}#lList{max-height:65vh;overflow:auto}
