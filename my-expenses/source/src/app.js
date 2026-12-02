@@ -153,7 +153,7 @@ function render() {
   const out = sum(G), inn = sum(I), net = inn - out;
   for (const k in LISTS) delete LISTS[k]; { const L = year === cy ? G.filter(e => +e.date.slice(5, 7) === cm + 1) : []; $("#sMonth").textContent = money(sum(L)); $("#sMonth").dataset.list = reg("Spent so far in " + MESL[cm], L); $("#sMonth").classList.add("tapn");
     const capM = budget.cap || 1076826, lft = capM - sum(L); $("#sLeft").textContent = lft >= 0 ? money(lft) : "−" + money(-lft); $("#sLeft").className = "tapn " + (lft < 0 ? "neg" : lft < capM * 0.15 ? "warnc" : "incc"); { const spentM = capM - lft, pc = spentM / capM, last = new Date(cy, cm + 1, 0).getDate(), dn = now.getDate(), pace = dn / last, tone = spentM > capM ? "bad" : pc > Math.max(pace + 0.1, 0.85) ? "warn" : "ok";
-      $("#hFill").className = "fill " + tone; $("#hFill").style.width = Math.min(100, Math.max(0, pc * 100)) + "%"; $("#hPace").style.left = (pace * 100) + "%";
+      $("#hFill").className = "fill " + tone; $("#hFill").style.width = Math.min(100, Math.max(0, pc * 100)) + "%"; $("#hFill").style.backgroundSize = (100 / Math.min(1, Math.max(pc, 0.02))) + "% 100%"; $("#hPace").style.left = (pace * 100) + "%";
       $("#hTxt").innerHTML = `<b>${Math.round(pc * 100)}%</b> of the ${MESL[cm]} limit used`; $("#hDay").textContent = `Day ${dn} of ${last} (${Math.round(pace * 100)}% of the month)`; $("#hBar").hidden = year !== cy }
     $("#sLeftL").textContent = lft >= 0 ? `Left to spend in ${MESL[cm]} · of ${money(capM)}` : `Over the ${MESL[cm]} limit of ${money(capM)}` } $("#sMonthL").textContent = "Spent so far in " + MESL[cm];
   $("#sOut").textContent = money(out); $("#sOutL").textContent = "spent " + (year === cy ? "this year" : "in " + year);
