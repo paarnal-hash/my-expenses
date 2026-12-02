@@ -71,6 +71,8 @@ function showList(k) {
   $("#lList").onclick = e => { const li = e.target.closest("li[data-id]"); if (li) openEdit(li.dataset.k, li.dataset.id) };
   if (!$("#dlg").open) $("#dlg").showModal();
 }
+$("#verNow").textContent = typeof __BUILD__ !== "undefined" ? __BUILD__ : "dev";
+$("#verUpd").onclick = async () => { const b = $("#verUpd"); b.disabled = true; b.textContent = "Updating…"; try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k) } catch { } try { sessionStorage.setItem("updated", "1") } catch { } location.reload() };
 $("#sLeft").addEventListener("click", () => { location.hash = "budget"; scrollTo(0, 0) });
 $("#hBar").addEventListener("click", () => { location.hash = "budget"; scrollTo(0, 0) });
 document.addEventListener("click", e => { const t = e.target.closest("[data-list]"); if (t && !e.target.closest("button,input,select")) { e.preventDefault(); e.stopPropagation(); showList(t.dataset.list) } }, true);
