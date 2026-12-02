@@ -1,6 +1,6 @@
 // Stores the whole app on the phone so it works offline.
 // Your data does NOT pass through here: it lives in the phone's storage (IndexedDB).
-const CACHE = "myexpenses-mx5ksyca";
+const CACHE = "myexpenses-mx6gaas8";
 const FILES = ["./","./app.js","./fonts/nunito-400.woff2","./fonts/nunito-700.woff2","./fonts/nunito-800.woff2","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png","./index.html","./manifest.webmanifest","./styles.css","./tess/core/tesseract-core-lstm.wasm.js","./tess/core/tesseract-core-relaxedsimd-lstm.wasm.js","./tess/core/tesseract-core-simd-lstm.wasm.js","./tess/lang/eng.traineddata.gz","./tess/worker.min.js"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())) });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())) });
