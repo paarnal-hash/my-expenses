@@ -261,3 +261,24 @@ nav{margin-top:0}
 @media (max-width:560px){.pie{grid-template-columns:1fr}.pieW{width:min(240px,70vw);margin:0 auto}}
 @media(prefers-reduced-motion:reduce){.pseg{transition:none}}
 @media (max-width:560px){#bPieCard .row{flex-wrap:nowrap;gap:10px}#bPieH{font-size:20px}#pMonth{padding:8px 10px;font-size:15px}.pieW{width:min(200px,58vw)}}
+
+/* bills by due date */
+.duesum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.duesum>div{background:var(--sand);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column}
+.duesum b{font-size:clamp(16px,4.4vw,20px)}
+.duenext{margin:4px 0 8px;padding:10px 12px;border-radius:12px;background:#4da3ff1f;border-left:3px solid #4da3ff}
+.duel{list-style:none;margin:0;padding:0}
+.dueq{font-weight:800;color:var(--soft);font-size:13.5px;margin:14px 0 4px}
+.duer{display:flex;align-items:center;gap:12px;padding:9px 4px;border-bottom:1px solid var(--line)}
+.duer[data-list]{cursor:pointer}.duer[data-list]:hover{background:var(--sand)}
+.dued{width:44px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--sand);border-radius:12px;padding:4px 0;line-height:1.1}
+.dued small{font-size:11px;color:var(--soft)}.dued b{font-size:18px}
+.duer.paid .dued{background:#4cf0a622}.duer.late .dued{background:#ffc75f26}
+.duen{flex:1;min-width:0;display:flex;flex-direction:column}
+.duea{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.duer.paid .duen b{color:var(--soft)}
+.st.soon{color:#4da3ff}
+.duetoday{position:relative;height:22px;margin:2px 0}
+.duetoday::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dashed #fff8}
+.duetoday span{position:relative;background:var(--card);padding:0 8px;margin-left:56px;font-size:12.5px;font-weight:800}
+@media (max-width:420px){.duesum{grid-template-columns:1fr 1fr 1fr;gap:6px}.duesum>div{padding:8px}}

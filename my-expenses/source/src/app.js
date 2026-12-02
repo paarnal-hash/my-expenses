@@ -626,6 +626,25 @@ function renderMonthPie() {
       $("#bPie").innerHTML = `<div class="pie"><div class="pieW"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by category in ${esc(mName)}"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--line)" stroke-width="6.2"/>${segs}</svg><div class="pieC">${tap(reg("Spent · " + mName, all.map(x => x.e)), `<b>${money(tot)}</b>`)}<span>Quincena 1 + 2</span></div></div>
       <ul class="pieL">${G.map(x => `<li data-list="${x.key}" role="button" tabindex="0"><i style="background:${x.c}"></i><span class="pn"><b>${esc(x.name)}</b><span class="muted small">Q1 ${money(x.q1)} · Q2 ${money(x.q2)}</span></span><span class="pv"><b>${money(x.t)}</b><span class="muted small">${x.p < 1 ? "<1" : Math.round(x.p)}%</span></span></li>`).join("")}</ul></div>
       <p class="muted small" style="margin:10px 0 0">Tap a slice or a category to see its entries. Transfers, card payments and I bonds aren't counted.</p>` }
+
+  { const mName = MESL[B.M - 1], bills = B.Q.flatMap(Qd => Qd.L.filter(l => l.t === "bill")).sort((a, b) => a.day - b.day || b.amt - a.amt);
+    const st = l => { const paid = l.act > 0, d = l.day - B.dnow;
+      if (paid) return { c: "ok", t: `Paid ${money(l.act)}`, k: "paid" };
+      if (B.dnow >= 99 || (B.cur && d < 0)) return { c: "warn", t: B.cur ? `Not seen yet · was due ${-d === 1 ? "yesterday" : -d + " days ago"}` : "Not seen", k: "late" };
+      if (!B.cur && B.dnow === 0) return { c: "muted", t: "Upcoming", k: "up" };
+      return { c: d <= 3 ? "soon" : "muted", t: d === 0 ? "Due today" : d === 1 ? "Due tomorrow" : `Due in ${d} days`, k: "up" } };
+    const S = bills.map(l => ({ l, s: st(l) })), plan = bills.reduce((a, l) => a + l.amt, 0), paid = bills.reduce((a, l) => a + l.act, 0), toPay = S.filter(x => x.s.k !== "paid").reduce((a, x) => a + x.l.amt, 0);
+    const nxt = S.find(x => x.s.k === "up");
+    $("#bDueH").textContent = `Bills by due date · ${mName}`;
+    let html = `<div class="duesum"><div><span class="muted small">Planned</span><b>${money(plan)}</b></div><div><span class="muted small">Paid so far</span><b class="inc">${tap(reg("Bills paid · " + mName + " " + B.Y, bills.flatMap(l => l.ents)), money(paid))}</b></div><div><span class="muted small">Still to pay</span><b>${money(toPay)}</b></div></div>`;
+    if (nxt) html += `<p class="duenext">Next: <b>${esc(nxt.l.name)}</b> · ${money(nxt.l.amt)} on ${mName.slice(0, 3)} ${nxt.l.day}${nxt.l.acc ? ` · from ${esc(nxt.l.acc)}` : ""}</p>`;
+    let q = 0, today = false; html += `<ol class="duel">`;
+    for (const { l, s: x } of S) {
+      if (l.q !== q) { q = l.q; html += `<li class="dueq">${q === 1 ? "Quincena 1 · 1st–15th" : `Quincena 2 · 16th–${B.last}th`}</li>` }
+      if (B.cur && !today && l.day >= B.dnow) { today = true; html += `<li class="duetoday"><span>Today · ${mName.slice(0, 3)} ${B.dnow}</span></li>` }
+      html += `<li class="duer ${x.k}"${l.n ? ` data-list="${reg(l.name + " · " + mName, l.ents)}" role="button" tabindex="0"` : ""}><span class="dued"><small>${mName.slice(0, 3)}</small><b>${l.day}</b></span><span class="duen"><b>${esc(l.name)}</b><span class="muted small">${l.acc ? esc(l.acc) : ""}</span></span><span class="duea"><b>${money(l.amt)}</b><span class="st ${x.c} small">${x.k === "paid" ? "✓ " : ""}${esc(x.t)}</span></span></li>` }
+    if (B.cur && !today) html += `<li class="duetoday"><span>Today · ${mName.slice(0, 3)} ${B.dnow}</span></li>`;
+    $("#bDue").innerHTML = html + `</ol><p class="muted small" style="margin:8px 0 0">From your Quincena 1 and 2 plan. A bill shows as paid when a matching charge comes in; tap it to see the charge.</p>` }
 }
 function renderBudget() {
   if (!budMonth) { const n = new Date(); budMonth = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}` }
