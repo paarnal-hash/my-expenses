@@ -28,6 +28,8 @@ export function niceMerchant(d) {
   return s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\bAt&t\b/i, "AT&T") || clean(d).slice(0, 40);
 }
 export const mkey = s => niceMerchant(s).toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter(Boolean).slice(0, 2).join(" ");
+const INVEST = /treas(ury)? ?dir|treas drct|\bi ?bonds?\b|savings bond|you bought|you sold|reinvestment|redemption|brokerage|\bcd\b.*(purchase|bought)/i;
+const CARDPAY = /payment thank you|autopay|auto pay|auto-pay|credit card payment|card payment|cepay|epay|web pymt|\bpymt\b|bill payment|payment made by|payment received|crd pmt|credit crd|card services|amex|discover e-?pay|capital one|applecard|\belan\b|citi ?card|partner payment/i;
 const SKIP = /transferred (from|to)|payment thank you|bill payment|payment made by|payment received|x money deposit|acctverify|acct verify|verification|transfer deposit|mobile deposit|check deposit|autopay|auto pay|auto-pay|credit card payment|card payment|online (payment|transfer)|transfer (to|from)|one time transfer|internal transfer|moneyline|electronic funds transfer|\beft\b|epay|cepay|web pymt|\bpymt\b|you bought|you sold|reinvestment|redemption|new account|refund credit balance|offer \d+ |promotional apr|membership fee .*0\.00|funding deposit|acct fund|wire transfer to|zelle (to|payment to)|venmo cashout|balance transfer/i;
 export function readBankCSV(text, fileName = "") {
   const all = parseCSV(text.replace(/^﻿/, ""));
@@ -49,7 +51,8 @@ export function readBankCSV(text, fileName = "") {
     const pending = /pending|processing/i.test(stat) || /processing/i.test(bal);
     const cents = Math.round(v * 100); // + money in, - money out
     const key = [date, cents, desc].join("|"); seen[key] = (seen[key] || 0) + 1;
-    const skip = cents === 0 ? "zero" : pending ? "pending" : SKIP.test(desc + " " + type) || /^payment$/i.test(type) ? "transfer" : "";
+    const dt = desc + " " + type;
+    const skip = cents === 0 ? "zero" : pending ? "pending" : INVEST.test(dt) ? "investment" : CARDPAY.test(dt) || /^payment$/i.test(type) ? "card payment" : SKIP.test(dt) ? "transfer" : "";
     out.push({ date, cents, desc, type, skip, key: fnv(key) + "-" + seen[key] });
   }
   return { fmt, rows: out };

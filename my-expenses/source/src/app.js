@@ -302,8 +302,18 @@ function rebuild() {
 
 /* ---------- capture buttons ---------- */
 let usedVoice = false;
+// Moving your own money is not spending: transfers, card payments and investments are never expenses.
+function notExpense(t) {
+  const d = t.toLowerCase();
+  if (/\bi ?-?bonds?\b|savings bond|treasury ?direct|\bcds?\b|certificate of deposit|money market|brokerage|bought (stock|shares|etf)|invest(ed|ment)?\b/.test(d)) return "That's an investment, not an expense, so I didn't add it here. Add it in the Invested tab so it shows with your CDs.";
+  if (/(\bpaid|\bpay|\bpayment|pagu[eé]|\bpago|\babono)[^.]*\b(credit ?card|card|tarjeta|visa|citi|chase|amex|discover|double cash)\b|\b(credit ?card|tarjeta) (payment|pago)|autopay/.test(d)) return "Paying a credit card isn't an expense: the purchases on the card already count, one by one. I didn't add it, so nothing is counted twice.";
+  if (/\btransfer(red|ring)?\b|transferí|transferencia|moved? (money|\$?\d)|pas[eé] (dinero|plata)|\bfrom (my )?(checking|savings|dcu|fidelity|x money)\b.*\bto\b|\bto (my )?(savings|checking)\b/.test(d)) return "That's a transfer between your own accounts, not an expense, so I didn't add it. Your money just changed places.";
+  return "";
+}
 async function go() {
   const t = $("#txt").value.trim(); if (!t) { $("#txt").focus(); status("Type or say what you spent or what came in."); return }
+  const nx = notExpense(t);
+  if (nx) { status(nx); return }
   const items = await parseText(t);
   if (!items.length) { status('I couldn\'t find an amount. Try: "Spent $50 at Whole Foods".'); return }
   status(""); showReview(items.map(i => ({ ...i, src: "texto" })));
@@ -441,7 +451,7 @@ function drawCsv() {
   st.textContent = `This looks like a ${S.fmt} file with ${S.rows.length} transactions.`;
   const opt = sel => ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}" ${sel === k + ":" + c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
   $("#impOut").innerHTML = `<div class="row"><label style="flex:1;min-width:200px">Which account is it?<select id="csvAcc"><option value="">Choose…</option>${allAccounts().map(a => `<option ${a === S.acc ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></label><label style="flex:1;min-width:160px">Starting from<input id="csvFrom" type="date" value="${S.from}"></label></div>
-  ${S.acc ? `<div class="bstat ok small">${P.add.length} new to add (${nG.length} expenses, ${nI.length} income) · ${P.have.length} already in the app · ${P.skip.length} skipped (card payments, transfers, investments, pending)${P.old.length ? ` · ${P.old.length} before ${S.from}` : ""}</div>
+  ${S.acc ? `<div class="bstat ok small">${P.add.length} new to add (${nG.length} expenses, ${nI.length} income) · ${P.have.length} already in the app · ${P.skip.length} skipped${P.skip.length ? " (" + Object.entries(P.skip.reduce((m, r) => (m[r.skip] = (m[r.skip] || 0) + 1, m), {})).filter(([k]) => k !== "zero").map(([k, n]) => `${n} ${k === "card payment" ? "card payment" + (n > 1 ? "s" : "") : k === "investment" ? "investment" + (n > 1 ? "s" : "") : k === "transfer" ? "transfer" + (n > 1 ? "s" : "") : "pending"}`).join(", ") + ")" : ""}: they aren't expenses${P.old.length ? ` · ${P.old.length} before ${S.from}` : ""}</div>
   ${P.add.length ? `<p class="muted small">Check the category of each one before importing. Money going out is an expense; money coming back to a card is a refund.</p><ul class="list">${P.add.slice(0, 300).map(r => `<li style="display:flex;gap:10px;align-items:center;cursor:default"><span class="t" style="flex:1;min-width:0"><b>${esc(niceMerchant(r.desc))}</b><span class="muted small">${r.date} · ${esc(r.desc.slice(0, 70))}</span><select data-ck="${r.key}" style="margin-top:6px">${opt(r.cat)}</select></span><span class="amt ${r.cents > 0 ? "inc" : ""}">${r.cents > 0 ? "+" : ""}${money(Math.abs(r.cents))}</span></li>`).join("")}${P.add.length > 300 ? `<li class="empty">Showing 300 of ${P.add.length}; the rest use the suggested category.</li>` : ""}</ul>
   <div class="row"><button class="btn main" id="csvGo" type="button">Add ${P.add.length} new entries</button></div>` : '<p class="muted">Nothing new: everything in this file is already in the app. 👍</p>'}` : '<p class="muted">Choose the account so I can check what\'s new.</p>'}`;
 }
