@@ -691,5 +691,10 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
   if (!me) showApp(false);
   rebuild(); route();
   store.persist();
-  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => { });
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+    const had = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !reloaded) { reloaded = true; sessionStorage.setItem("updated", "1"); location.reload() } });
+    navigator.serviceWorker.register("sw.js").then(reg => { const chk = () => reg.update().catch(() => { }); chk(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") chk() }); setInterval(chk, 30 * 60e3) }).catch(() => { });
+    try { if (sessionStorage.getItem("updated")) { sessionStorage.removeItem("updated"); setTimeout(() => toast("Spendosaurus was updated to the newest version."), 600) } } catch { }
+  }
 })();

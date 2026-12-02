@@ -8,5 +8,7 @@ self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
   // Cached copy first (fast, offline); a new version downloads when the new service worker installs.
+  // The page itself: network first (so updates show right away), cached copy when offline.
+  if (e.request.mode === "navigate") { e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(k => k.put("./index.html", c)); return r }).catch(() => caches.match("./index.html"))); return }
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request).catch(() => caches.match("./index.html"))));
 });
