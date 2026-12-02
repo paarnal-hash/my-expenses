@@ -168,3 +168,4 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .tapn{cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:2px;text-underline-offset:4px;text-decoration-color:currentColor}.tapn:hover{opacity:.85}
 .stats b.tapn{cursor:pointer}#dlg{max-height:88vh}#lList{max-height:65vh;overflow:auto}
 .stats .incc{color:#4cf0a6}.stats .warnc{color:#ffc75f}.stats .neg{color:#ff8a8a}
+.hbar{margin:4px 0 16px;max-width:760px;cursor:pointer}.hbar .track{margin-top:0}.hlbl{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;margin-top:6px}
