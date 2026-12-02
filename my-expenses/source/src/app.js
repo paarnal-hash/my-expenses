@@ -714,6 +714,9 @@ $("#recvFile").onchange = async e => {
   sst.textContent = `Done! From ${p.from || "the other person"}: ${r.added} new, ${r.updated} updated, ${r.removed} deleted${r.photos ? `, ${r.photos} photos` : ""}.` + (r.added + r.updated + r.removed === 0 ? " You were already in sync." : "");
 };
 const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#8c8c7a";
+// Categories added for the family after launch: each is added once on every device, and stays deleted if someone deletes it.
+const CAT_ADDS = [{ k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }];
+async function addNewCats() { const done = (await store.getMeta("catAdded")) || []; let add = false; for (const c of CAT_ADDS) { if (done.includes(c.id)) continue; done.push(c.id); if (cats[c.k].some(x => x.id === c.id)) continue; const i = cats[c.k].findIndex(x => x.id === "otros"); cats[c.k].splice(i < 0 ? cats[c.k].length : i, 0, { id: c.id, name: c.name, hint: c.hint, color: "#fb923c" }); add = true } await store.setMeta("catAdded", done); if (add) saveCats(true) }
 function ensureCats() { let add = false; for (const k of ["g", "i"]) { const have = new Set(cats[k].map(c => c.id)); const used = new Set([...allItems.values()].filter(x => x.kind === k && !x.deleted).map(x => x.cat)); const miss = DEF[k].filter(c => !have.has(c.id) && used.has(c.id)); if (miss.length) { add = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } } if (add) saveCats(true) }
 async function mergeIn(p) {
   let added = 0, updated = 0, removed = 0, photos = 0; const changed = [];
@@ -763,7 +766,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length && (bd.v || 1) >= BUD_V) budget = bd }
     balances = (await store.getMeta("balances")) || {};
     { const iv = await store.getMeta("invest"); if (iv && Array.isArray(iv.items)) invest = iv }
-    ensureCats();
+    ensureCats(); await addNewCats();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
   if (!me) showApp(false);
