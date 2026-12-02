@@ -86,9 +86,14 @@ $("#sLeft").addEventListener("click", () => { location.hash = "budget"; scrollTo
 $("#hBar").addEventListener("click", () => { location.hash = "budget"; scrollTo(0, 0) });
 document.addEventListener("click", e => { const t = e.target.closest("[data-list]"); if (t && !e.target.closest("button,input,select")) { e.preventDefault(); e.stopPropagation(); showList(t.dataset.list) } }, true);
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.list) showList(e.target.dataset.list) });
+const KEEP_CAP = /^(Ollie|Avalon|Mami|Pete|Ana|Costco|Nest|Amazon|Boston|BOS|MA|FL|TV|AC|ID|USPS|P\.O\.|BMW|Mini|Cooper|Trumbull|Uber|Lyft|Real)$/;
+const niceSub = t => t.replace(/[-_]/g, m => m).split(/\s+/).map((w, i) => i === 0 || KEEP_CAP.test(w) || /[A-Z].*[A-Z]/.test(w) ? w : w.toLowerCase()).join(" ");
+function subOf(e) { if (e.sub) return e.sub; if (e.cat === "mami" && e.kind === "g") { const m = mamiSub(e); return m === "Other" ? "" : m }
+  if (!e.sfCat) return ""; const p = e.sfCat.split(":").map(x => x.trim()).filter(Boolean); if (p.length < 2) return ""; return niceSub(p[p.length - 1].replace(/^Mami('s)?\s+/i, "")) }
+const subs = cat => { const m = new Map(); for (const e of allItems.values()) if (!e.deleted && e.cat === cat) { const s = subOf(e); if (s) m.set(s.toLowerCase(), s) } return [...m.values()].sort() };
 function row(e) {
-  const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i";
-  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(c.color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(c.name)} · ${MES[+m - 1]} ${+d}${e.note ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+  const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i", sub = subOf(e);
+  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(c.color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(c.name)}${sub ? " › " + esc(sub) : ""} · ${MES[+m - 1]} ${+d}${e.note && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
 }
 function bars(k, list) {
   const by = {}; list.forEach(e => { const id = catOf(k, e.cat).id; by[id] = (by[id] || 0) + e.cents });
@@ -354,16 +359,17 @@ function openEdit(k, id) {
   const x = data[k].find(e => e.id === id) || (allItems.get(id) && !allItems.get(id).deleted ? allItems.get(id) : null); if (!x) return; let nk = k;
   const draw = () => {
     $("#dlgBody").innerHTML = `<h2>Edit</h2><div class="item" style="border:0;padding:0"><label class="full">Type<span class="seg" id="eK"><button type="button" data-v="g" class="${nk === "g" ? "on" : ""}">Expense</button><button type="button" data-v="i" class="${nk === "i" ? "on" : ""}">Income</button></span></label>
- <label>Amount ($)<input type="number" step="0.01" id="eA" value="${(x.cents / 100).toFixed(2)}"></label><label>Category<select id="eC">${catOptions(nk, nk === k ? catOf(k, x.cat).id : "otros")}</select></label>
+ <label>Amount ($)<input type="number" step="0.01" id="eA" value="${(x.cents / 100).toFixed(2)}"></label><label>Category<select id="eC">${catOptions(nk, nk === k ? catOf(k, x.cat).id : "otros")}</select></label><label>Detail <span class="muted small">(optional)</span><input id="eSub" list="eSubL" maxlength="60" placeholder="e.g. Kitchen supplies" value="${esc(subOf(x))}"><datalist id="eSubL"></datalist></label>
  <label>${nk === "i" ? "From where" : "Where / to whom"}<input id="eM" value="${esc(x.merchant)}"></label><label>Date<input type="date" id="eD" value="${esc(x.date)}"></label><label>Account<select id="eAcc">${accOptions(accName(x.account))}</select></label><label>Note<input id="eN" value="${esc(x.note)}"></label></div>
  <div id="eR"></div>
  <div class="row"><button class="btn main" id="eS" type="button">Save</button><button class="btn" id="eX" type="button">Close</button><button class="btn warn" id="eDel" type="button" style="margin-left:auto">Delete</button></div>`;
     if (x.receipt) { $("#eR").innerHTML = '<p class="muted">Loading receipt…</p>'; store.getReceipt(x.receipt).then(u => { const r = $("#eR"); if (!r) return; r.innerHTML = ""; if (u && u.startsWith("data:image/")) { const im = new Image(); im.src = u; im.alt = "Recibo"; r.append(im) } }).catch(() => { }) }
+    const fillSubs = () => { $("#eSubL").innerHTML = subs($("#eC").value).map(v => `<option value="${esc(v)}">`).join("") }; fillSubs(); $("#eC").onchange = fillSubs;
     $("#eK").onclick = ev => { if (ev.target.dataset.v && ev.target.dataset.v !== nk) { nk = ev.target.dataset.v; draw() } };
     $("#eX").onclick = () => $("#dlg").close();
     $("#eS").onclick = async () => {
       const a = parseFloat($("#eA").value); if (!a || !isFinite(a)) return; const { id: _, ...rest } = x;
-      const d = { ...rest, cents: Math.round(a * 100), cat: $("#eC").value, merchant: $("#eM").value.trim(), date: $("#eD").value || x.date, note: $("#eN").value.trim(), account: $("#eAcc").value };
+      const d = { ...rest, cents: Math.round(a * 100), cat: $("#eC").value, merchant: $("#eM").value.trim(), date: $("#eD").value || x.date, note: $("#eN").value.trim(), account: $("#eAcc").value, sub: $("#eSub").value.trim() };
       if (nk === k) await saveItem(k, d, x.id); else if (await saveItem(nk, d, x.id)) await removeItem(k, x.id); $("#dlg").close();
     };
     $("#eDel").onclick = async () => { $("#dlg").close(); const { id: _, ...rest } = x; await removeItem(k, x.id); toast("Deleted", () => saveItem(k, rest, x.id)) };
@@ -618,13 +624,13 @@ function renderMonthPie() {
     const all = B.Q.flatMap(Qd => [...Qd.exp.flatMap(l => l.ents), ...Qd.unplanned].map(e => ({ e, q: Qd.q }))).filter(x => x.e.kind === "g" && x.e.cents > 0);
     const g = {}; for (const { e, q } of all) { const k = e.cat || "otros"; (g[k] ||= { k, name: catOf("g", k).name, t: 0, q1: 0, q2: 0, ents: [] }); g[k].t += e.cents; g[k]["q" + q] += e.cents; g[k].ents.push(e) }
     let G = Object.values(g).sort((a, b) => b.t - a.t);
-    if (G.length > 8) { const rest = G.slice(7); G = G.slice(0, 7); G.push({ k: "_rest", name: `Everything else (${rest.length})`, t: sum(rest.map(r => ({ cents: r.t }))), q1: rest.reduce((s, r) => s + r.q1, 0), q2: rest.reduce((s, r) => s + r.q2, 0), ents: rest.flatMap(r => r.ents), other: 1 }) }
+    if (G.length > 8) { const rest = G.slice(7); G = G.slice(0, 7); G.push({ k: "_rest", name: `Everything else (${rest.length})`, t: sum(rest.map(r => ({ cents: r.t }))), q1: rest.reduce((s, r) => s + r.q1, 0), q2: rest.reduce((s, r) => s + r.q2, 0), ents: rest.flatMap(r => r.ents), other: 1, names: rest.map(r => r.name).join(", ") }) }
     const tot = G.reduce((s, x) => s + x.t, 0);
     $("#bPieH").textContent = `Where the money went`;
     if (!tot) $("#bPie").innerHTML = `<p class="muted">No spending yet in ${esc(mName)}.</p>`;
     else { let cum = 0; const segs = G.map((x, i) => { x.c = x.other ? "#64748b" : PC[i % PC.length]; x.p = x.t / tot * 100; x.key = reg(x.name + " · " + mName, x.ents.sort((a, b) => b.date.localeCompare(a.date))); const gap = G.length > 1 && x.p > 1.2 ? 0.6 : 0, s = `<circle class="pseg" data-list="${x.key}" r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c}" stroke-width="6.2" stroke-dasharray="${Math.max(0.01, x.p - gap)} ${100 - x.p + gap}" stroke-dashoffset="${25 - cum}"><title>${esc(x.name)} ${money(x.t)}</title></circle>`; cum += x.p; return s }).join("");
       $("#bPie").innerHTML = `<div class="pie"><div class="pieW"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by category in ${esc(mName)}"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--line)" stroke-width="6.2"/>${segs}</svg><div class="pieC">${tap(reg("Spent · " + mName, all.map(x => x.e)), `<b>${money(tot)}</b>`)}<span>Quincena 1 + 2</span></div></div>
-      <ul class="pieL">${G.map(x => `<li data-list="${x.key}" role="button" tabindex="0"><i style="background:${x.c}"></i><span class="pn"><b>${esc(x.name)}</b><span class="muted small">Q1 ${money(x.q1)} · Q2 ${money(x.q2)}</span></span><span class="pv"><b>${money(x.t)}</b><span class="muted small">${x.p < 1 ? "<1" : Math.round(x.p)}%</span></span></li>`).join("")}</ul></div>
+      <ul class="pieL">${G.map(x => `<li data-list="${x.key}" role="button" tabindex="0"><i style="background:${x.c}"></i><span class="pn"><b>${esc(x.name)}</b>${(() => { if (x.other) return `<span class="pd small">${esc(x.names)}</span>`; const b = {}; x.ents.forEach(e => { const t = subOf(e); if (t) b[t] = (b[t] || 0) + e.cents }); const top = Object.entries(b).sort((a, c) => c[1] - a[1]); return top.length ? `<span class="pd small">${top.slice(0, 3).map(([t, v]) => `${esc(t)} ${money(v)}`).join(" · ")}${top.length > 3 ? ` · +${top.length - 3} more` : ""}</span>` : "" })()}<span class="muted small">Q1 ${money(x.q1)} · Q2 ${money(x.q2)}</span></span><span class="pv"><b>${money(x.t)}</b><span class="muted small">${x.p < 1 ? "<1" : Math.round(x.p)}%</span></span></li>`).join("")}</ul></div>
       <p class="muted small" style="margin:10px 0 0">Tap a slice or a category to see its entries. Transfers, card payments and I bonds aren't counted.</p>` }
 
   { const mName = MESL[B.M - 1], bills = B.Q.flatMap(Qd => Qd.L.filter(l => l.t === "bill")).sort((a, b) => a.day - b.day || b.amt - a.amt);
@@ -774,7 +780,7 @@ async function mergeIn(p) {
     if (!cur) { if (!x.deleted) added++; changed.push(x) }
     else if (String(x.updated) > String(cur.updated)) { if (x.deleted && !cur.deleted) removed++; else if (!x.deleted) updated++; changed.push(x) }
   }
-  const clean = changed.map(x => { const o = { account: x.account ? String(x.account).slice(0, 80) : "", id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat);  return o });
+  const clean = changed.map(x => { const o = { account: x.account ? String(x.account).slice(0, 80) : "", id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat); if (x.sub) o.sub = String(x.sub).slice(0, 60);  return o });
   await store.putItems(clean); clean.forEach(x => allItems.set(x.id, x));
   if (Array.isArray(p.receipts) && p.receipts.length) {
     const have = new Set(await store.receiptIds());

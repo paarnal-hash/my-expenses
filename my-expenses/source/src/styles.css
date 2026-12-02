@@ -282,3 +282,6 @@ nav{margin-top:0}
 .duetoday::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dashed #fff8}
 .duetoday span{position:relative;background:var(--card);padding:0 8px;margin-left:56px;font-size:12.5px;font-weight:800}
 @media (max-width:420px){.duesum{grid-template-columns:1fr 1fr 1fr;gap:6px}.duesum>div{padding:8px}}
+
+.pieL .pd{color:#c9d1de;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#pMonth{flex:none;max-width:none}#bPieH{flex:1;min-width:0}@media (max-width:560px){#bPieH{font-size:19px}}
