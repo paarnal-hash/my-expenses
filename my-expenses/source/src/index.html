@@ -13,12 +13,14 @@
 <body>
 <header class="top" id="topbar">
   <div class="toprow"><h1>Spendosaurus</h1><div class="who" id="who"></div></div>
-  <div class="stats">
-    <div><b id="sMonth">$0</b><span id="sMonthL">Spent so far this month</span></div>
-    <div><b id="sLeft">$0</b><span id="sLeftL">Left available to spend</span></div>
-    <div hidden><b id="sOut">$0</b><span id="sOutL">spent this year</span></div>
-    <div hidden><b id="sIn">$0</b><span id="sInL">came in this year</span></div>
-    <div id="sNetW"><b id="sNet">$0</b><span id="sNetL">left over</span></div>
+  <div class="stats hero">
+    <div class="heroMain"><b id="sLeft">$0</b><span id="sLeftL">Left to spend this month</span></div>
+    <div class="heroSide">
+      <div><b id="sMonth">$0</b><span id="sMonthL">Spent so far this month</span></div>
+      <div id="sNetW"><b id="sNet">$0</b><span id="sNetL">Cash in Fidelity money market</span></div>
+      <div hidden><b id="sOut">$0</b><span id="sOutL"></span></div>
+      <div hidden><b id="sIn">$0</b><span id="sInL"></span></div>
+    </div>
   </div>
   <div class="hbar" id="hBar" role="button" tabindex="0" aria-label="Spending this month"><div class="track big-track"><span class="fill" id="hFill"></span><span class="pace" id="hPace"></span></div><div class="hlbl"><span id="hTxt"></span><span id="hDay" class="muted"></span></div></div>
   <nav>
@@ -31,8 +33,10 @@
     <a href="#versus" data-v="versus"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg>Income vs Spend</a>
     <a href="#share" data-v="share"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Share</a>
     <a href="#settings" data-v="settings"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+    <a href="#more" data-v="more" class="morebtn" aria-haspopup="dialog"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>More</a>
   </nav>
 </header>
+<div class="sheetbg" id="moreSheet" hidden><div class="sheet" role="dialog" aria-label="More"><div class="grab"></div><div class="sheetlinks" id="sheetLinks"></div></div></div>
 <main id="app">
 <div class="note" id="note"></div>
 <div class="warnbar" id="syncNag" hidden></div>

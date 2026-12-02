@@ -74,6 +74,14 @@ function showList(k) {
 }
 $("#verNow").textContent = typeof __BUILD__ !== "undefined" ? __BUILD__ : "dev";
 $("#verUpd").onclick = async () => { const b = $("#verUpd"); b.disabled = true; b.textContent = "Updating…"; try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k) } catch { } try { sessionStorage.setItem("updated", "1") } catch { } location.reload() };
+{ const MORE = ["accounts", "invested", "versus", "share", "settings"], sheet = $("#moreSheet");
+  $("#sheetLinks").innerHTML = MORE.map(v => { const a = document.querySelector(`nav a[data-v="${v}"]`); return a ? `<a href="#${v}" data-v="${v}">${a.innerHTML}</a>` : "" }).join("");
+  const close = () => { sheet.hidden = true };
+  document.querySelector("nav a.morebtn").addEventListener("click", e => { e.preventDefault(); sheet.hidden = !sheet.hidden });
+  sheet.addEventListener("click", e => { if (e.target === sheet || e.target.closest("a")) close() });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") close() });
+  const mark = () => { const v = (location.hash || "#add").slice(1); document.querySelector("nav a.morebtn").classList.toggle("on", MORE.includes(v)); document.querySelectorAll("#sheetLinks a").forEach(a => a.classList.toggle("on", a.dataset.v === v)) };
+  addEventListener("hashchange", () => setTimeout(mark, 0)); setTimeout(mark, 0) }
 $("#sLeft").addEventListener("click", () => { location.hash = "budget"; scrollTo(0, 0) });
 $("#hBar").addEventListener("click", () => { location.hash = "budget"; scrollTo(0, 0) });
 document.addEventListener("click", e => { const t = e.target.closest("[data-list]"); if (t && !e.target.closest("button,input,select")) { e.preventDefault(); e.stopPropagation(); showList(t.dataset.list) } }, true);
