@@ -240,3 +240,24 @@ nav{margin-top:0}
   nav a[data-v=settings]{margin-top:auto}
 }
 @media(prefers-reduced-motion:reduce){nav a .ni{transition:none}}
+
+/* month pie */
+.pie{display:grid;grid-template-columns:minmax(180px,240px) 1fr;gap:22px;align-items:center}
+.pieW{position:relative;aspect-ratio:1}
+.pieW svg{width:100%;height:100%;transform:rotate(0deg);display:block}
+.pseg{cursor:pointer;transition:stroke-width .15s}
+.pseg:hover,.pseg:focus{stroke-width:7.2}
+.pieC{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+.pieC .tapn{pointer-events:auto}
+.pieC b{font-size:clamp(20px,5vw,24px)}
+.pieC span:last-child{font-size:12.5px;color:var(--soft)}
+.pieL{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.pieL li{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:12px;cursor:pointer}
+.pieL li:hover,.pieL li:focus-visible{background:var(--sand)}
+.pieL i{width:12px;height:12px;border-radius:4px;flex:none}
+.pieL .pn{flex:1;min-width:0;display:flex;flex-direction:column}
+.pieL .pn b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pieL .pv{display:flex;flex-direction:column;align-items:flex-end}
+@media (max-width:560px){.pie{grid-template-columns:1fr}.pieW{width:min(240px,70vw);margin:0 auto}}
+@media(prefers-reduced-motion:reduce){.pseg{transition:none}}
+@media (max-width:560px){#bPieCard .row{flex-wrap:nowrap;gap:10px}#bPieH{font-size:20px}#pMonth{padding:8px 10px;font-size:15px}.pieW{width:min(200px,58vw)}}

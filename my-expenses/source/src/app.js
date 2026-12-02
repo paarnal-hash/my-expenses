@@ -171,6 +171,7 @@ function render() {
   $("#sIn").textContent = money(inn); $("#sInL").textContent = "came in " + (year === cy ? "this year" : "in " + year);
   { const mm = mmCash(); $("#sNet").textContent = mm ? money(mm.cents) : "–"; $("#sNet").dataset.list = reg("Fidelity Cash Management · " + year, [...G, ...I].filter(e => accName(e.account) === "Fidelity Cash Management")); $("#sNet").classList.add("tapn"); $("#sNetL").textContent = "Cash in Fidelity money market" + (mm ? " · " + fmtAsOf(mm.asOf) : ""); $("#sNetW").className = "pos" }
   $("#recent").innerHTML = [...G, ...I].sort(byDate).slice(0, 6).map(row).join("") || `<li class="empty">Nothing here yet. Add your first one above!</li>`;
+  renderMonthPie();
   let yh = ""; for (let y = cy; y >= cy - 6; y--) yh += `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`; $("#yearSel").innerHTML = yh;
   $("#rTitle").textContent = "Your " + year; $("#rIn").innerHTML = tap(reg("Came in · " + year, I), money(inn)); $("#rOut").innerHTML = tap(reg("Went out · " + year, G), money(out)); $("#rNet").innerHTML = tap(reg("Everything · " + year, [...G, ...I]), money(net)); $("#rNet").className = net >= 0 ? "inc" : "";
   const mo = new Array(12).fill(0), mi = new Array(12).fill(0); G.forEach(e => mo[+e.date.slice(5, 7) - 1] += e.cents); I.forEach(e => mi[+e.date.slice(5, 7) - 1] += e.cents);
@@ -346,6 +347,7 @@ $("#file").onchange = async e => {
 document.querySelectorAll("#bars,#ibars").forEach(b => b.addEventListener("click", e => { const x = e.target.closest("[data-cat]"); if (!x) return; fKind = x.dataset.k; location.hash = "activity"; setTimeout(() => { render(); $("#fCat").value = x.dataset.cat; render() }, 0) }));
 $("#fKind").addEventListener("click", e => { if (e.target.dataset.k == null) return; fKind = e.target.dataset.k; $("#fCat").value = ""; render() });
 ["#q", "#fCat", "#fMonth", "#fAcc"].forEach(s => $(s).addEventListener("input", render));
+$("#pMonth").addEventListener("change", e => { pieMonth = e.target.value; renderMonthPie() });
 $("#yearSel").addEventListener("change", e => { year = +e.target.value; rebuild() });
 $("#vYear").addEventListener("change", e => { year = +e.target.value; rebuild() });
 function openEdit(k, id) {
@@ -605,6 +607,25 @@ function budStatus(l, Qd, dnow) {
   const pct = l.act / l.amt; if (l.act > l.amt) return ["bad", `Over by ${money(l.act - l.amt)}`];
   if (Qd.state === "future") return ["muted", `Starts on the ${Qd.start}${Qd.start === 1 ? "st" : "th"}`];
   return pct > Math.max(Qd.frac, 0.8) && Qd.state === "now" ? ["warn", `${money(l.amt - l.act)} left · going fast`] : ["ok", `${money(l.amt - l.act)} left`];
+}
+let pieMonth = "";
+function renderMonthPie() {
+  const n = new Date(); if (!pieMonth) pieMonth = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`;
+  let opts = ""; for (let i = 0; i < 12; i++) { const d = new Date(n.getFullYear(), n.getMonth() - i, 1), v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; opts += `<option value="${v}" ${v === pieMonth ? "selected" : ""}>${MESL[d.getMonth()]} ${d.getFullYear()}</option>` }
+  $("#pMonth").innerHTML = opts;
+  const B = budCompute(pieMonth);
+  const PC = ["#4da3ff", "#4cf0a6", "#fb923c", "#a78bfa", "#ffc75f", "#f472b6", "#67e8f9", "#a3e635"], mName = MESL[B.M - 1] + " " + B.Y;
+    const all = B.Q.flatMap(Qd => [...Qd.exp.flatMap(l => l.ents), ...Qd.unplanned].map(e => ({ e, q: Qd.q }))).filter(x => x.e.kind === "g" && x.e.cents > 0);
+    const g = {}; for (const { e, q } of all) { const k = e.cat || "otros"; (g[k] ||= { k, name: catOf("g", k).name, t: 0, q1: 0, q2: 0, ents: [] }); g[k].t += e.cents; g[k]["q" + q] += e.cents; g[k].ents.push(e) }
+    let G = Object.values(g).sort((a, b) => b.t - a.t);
+    if (G.length > 8) { const rest = G.slice(7); G = G.slice(0, 7); G.push({ k: "_rest", name: `Everything else (${rest.length})`, t: sum(rest.map(r => ({ cents: r.t }))), q1: rest.reduce((s, r) => s + r.q1, 0), q2: rest.reduce((s, r) => s + r.q2, 0), ents: rest.flatMap(r => r.ents), other: 1 }) }
+    const tot = G.reduce((s, x) => s + x.t, 0);
+    $("#bPieH").textContent = `Where the money went`;
+    if (!tot) $("#bPie").innerHTML = `<p class="muted">No spending yet in ${esc(mName)}.</p>`;
+    else { let cum = 0; const segs = G.map((x, i) => { x.c = x.other ? "#64748b" : PC[i % PC.length]; x.p = x.t / tot * 100; x.key = reg(x.name + " · " + mName, x.ents.sort((a, b) => b.date.localeCompare(a.date))); const gap = G.length > 1 && x.p > 1.2 ? 0.6 : 0, s = `<circle class="pseg" data-list="${x.key}" r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c}" stroke-width="6.2" stroke-dasharray="${Math.max(0.01, x.p - gap)} ${100 - x.p + gap}" stroke-dashoffset="${25 - cum}"><title>${esc(x.name)} ${money(x.t)}</title></circle>`; cum += x.p; return s }).join("");
+      $("#bPie").innerHTML = `<div class="pie"><div class="pieW"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by category in ${esc(mName)}"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--line)" stroke-width="6.2"/>${segs}</svg><div class="pieC">${tap(reg("Spent · " + mName, all.map(x => x.e)), `<b>${money(tot)}</b>`)}<span>Quincena 1 + 2</span></div></div>
+      <ul class="pieL">${G.map(x => `<li data-list="${x.key}" role="button" tabindex="0"><i style="background:${x.c}"></i><span class="pn"><b>${esc(x.name)}</b><span class="muted small">Q1 ${money(x.q1)} · Q2 ${money(x.q2)}</span></span><span class="pv"><b>${money(x.t)}</b><span class="muted small">${x.p < 1 ? "<1" : Math.round(x.p)}%</span></span></li>`).join("")}</ul></div>
+      <p class="muted small" style="margin:10px 0 0">Tap a slice or a category to see its entries. Transfers, card payments and I bonds aren't counted.</p>` }
 }
 function renderBudget() {
   if (!budMonth) { const n = new Date(); budMonth = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}` }
