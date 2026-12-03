@@ -46,7 +46,7 @@ const ACC_MAP = { "costco anywhere visa card by citi": "Costco Visa (Citi)", "an
 const accName = raw => { const t = String(raw || "").replace(/[\u00a0®]/g, " ").replace(/\s+/g, " ").trim(); return t ? (ACC_MAP[t.toLowerCase()] || t) : "" };
 let accounts = ACC_DEF.slice(), lastAcc = "";
 function allAccounts() { const set = new Set(accounts); for (const x of allItems.values()) { const a = accName(x.account); if (a && !x.deleted) set.add(a) } return [...set] }
-const accOptions = sel => `<option value="">No account</option>` + allAccounts().map(a => `<option ${a === sel ? "selected" : ""}>${esc(a)}</option>`).join("");
+const accOptions = sel => `<option value="">No account</option>` + allAccounts().filter(a => !accInfo(a).closed || a === sel).map(a => `<option ${a === sel ? "selected" : ""}>${esc(a)}</option>`).join("");
 
 let me = null, deviceId = null, allItems = new Map(), settingsUpdated = "", syncMeta = {};
 let cats = { g: DEF.g.map(c => ({ ...c })), i: DEF.i.map(c => ({ ...c })) }, data = { g: [], i: [] }, year = new Date().getFullYear();
@@ -138,7 +138,7 @@ const ACC_INFO = {
   "DCU Free Checking": { t: "bank", own: "Pete", note: "Mami's transfers arrive here" },
   "X Money": { t: "bank", own: "Pete", note: "Pete's paycheck goes here" },
   "Citi Checking (closed)": { t: "bank", closed: true, note: "Closed · history until Nov 2026" },
-  "Citi Accelerate Savings": { t: "save" }, "DCU Primary Savings": { t: "save", own: "Pete" },
+  "Citi Accelerate Savings": { t: "save", closed: true, note: "Closed Dec 2, 2026 · $0 balance" }, "DCU Primary Savings": { t: "save", own: "Pete" },
   "Fidelity Visa 8903": { t: "card", own: "Pete" }, "Costco Visa (Citi)": { t: "card" },
   "Citi Double Cash · Ana 7592": { t: "card", own: "Ana" }, "Citi Double Cash · Pete 2865": { t: "card", own: "Pete" },
   "Amazon Chase Visa": { t: "card" }, "Cash": { t: "cash" }
