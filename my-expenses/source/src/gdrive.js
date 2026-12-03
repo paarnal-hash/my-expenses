@@ -7,9 +7,11 @@ const FILE = "spendosaurus-data.json";
 const ACCOUNT = "paarnal@gmail.com";
 const S_FILE = "https://www.googleapis.com/auth/drive.file";
 const S_DRIVE = "https://www.googleapis.com/auth/drive";
+const S_RO = "https://www.googleapis.com/auth/drive.readonly";   // to read the bank CSVs you drop in the folder
+const CSV_FOLDER = "1D365ImMSeMgOjy1Ob-xUz_JMrh1D8Wfq";            // Spendosaurus App › Banking CSV Files
 const API = "https://www.googleapis.com/drive/v3", UP = "https://www.googleapis.com/upload/drive/v3";
 
-let H = null, token = null, tokenExp = 0, scope = S_FILE, client = null, gisP = null;
+let H = null, granted = "", token = null, tokenExp = 0, scope = S_FILE, client = null, gisP = null;
 let busy = false, again = false, dirty = false, timer = 0, st = { on: false, last: "", err: "", fileId: "", scope: S_FILE };
 const now = () => Date.now();
 const save = () => H.setMeta("gsync", st);
@@ -30,7 +32,7 @@ async function getToken(sc = scope, prompt = "") {
   return new Promise((ok, no) => {
     client = google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID, scope: sc, hint: ACCOUNT, include_granted_scopes: true,
-      callback: r => { if (r.error || !r.access_token) return no(new Error(r.error || "denied")); token = r.access_token; tokenExp = now() + (+r.expires_in || 3600) * 1000; ok() },
+      callback: r => { if (r.error || !r.access_token) return no(new Error(r.error || "denied")); token = r.access_token; granted = r.scope || ""; tokenExp = now() + (+r.expires_in || 3600) * 1000; ok() },
       error_callback: e => no(new Error(e?.type === "popup_closed" ? "closed" : e?.type || "popup"))
     });
     client.requestAccessToken({ prompt });
@@ -61,6 +63,8 @@ async function runSync() {
     if (p && p.app === "misgastos" && Array.isArray(p.items)) await H.merge(p);
     remoteTime = f.modifiedTime; st.fileId = f.id;
   }
+  // 1b. new bank CSVs in the "Banking CSV Files" folder → import them
+  try { await watchCsv() } catch (e) { if (e.code === 401) throw e; console.warn("csv folder", e) }
   // 2. upload the merged result (unless Drive changed meanwhile — then start over)
   dirty = false;
   const body = JSON.stringify(await H.build());
@@ -76,12 +80,40 @@ async function runSync() {
   st.last = new Date().toISOString(); st.err = "";
 }
 
+async function watchCsv() {
+  if (!H.importCsv) return;
+  if (!/drive\.readonly|auth\/drive( |$)/.test(granted)) { H.onCsv?.({ needAccess: true }); return }
+  const q = encodeURIComponent(`'${CSV_FOLDER}' in parents and trashed=false`);
+  let r; try { r = await (await api(`${API}/files?q=${q}&fields=files(id,name,mimeType,modifiedTime)&orderBy=createdTime&pageSize=100`)).json() } catch (e) { if (e.code === 403 || e.code === 404) { H.onCsv?.({ needAccess: true }); return } throw e }
+  const seen = (await H.getMeta("csvSeen")) || {}, done = [];
+  for (const f of r.files || []) {
+    const isSheet = f.mimeType === "application/vnd.google-apps.spreadsheet";
+    if (!isSheet && !/\.csv$/i.test(f.name) && !/csv|text\/plain|excel/.test(f.mimeType)) continue;
+    if (seen[f.id] === f.modifiedTime) continue;
+    const url = isSheet ? `${API}/files/${f.id}/export?mimeType=text/csv` : `${API}/files/${f.id}?alt=media`;
+    const text = await (await api(url)).text();
+    const res = await H.importCsv(f.name, text, f.id);
+    if (res && !res.needsAcc) { seen[f.id] = f.modifiedTime; done.push({ name: f.name, ...res }) }
+  }
+  await H.setMeta("csvSeen", seen);
+  if (done.length) H.onCsv?.({ done });
+}
+// Bring in a file that was waiting for its account.
+export async function importPendingCsv(id, name, acc) {
+  if (!tokenOk()) await getToken((st.scope || S_FILE) + " " + S_RO);
+  const isSheet = /spreadsheet/.test(name);
+  const text = await (await api(`${API}/files/${id}?alt=media`)).text();
+  const res = await H.importCsv(name, text, id, acc);
+  const seen = (await H.getMeta("csvSeen")) || {}; const m = await meta(id).catch(() => null); if (m) seen[id] = m.modifiedTime; await H.setMeta("csvSeen", seen);
+  changed(); return res;
+}
 // Sync now. fromTap = true when the person tapped something (allowed to open Google's sign-in window).
 export async function syncNow(fromTap = false) {
   if (!H || !st.on) return;
   if (busy) { again = true; return }
   if (!navigator.onLine) { status("offline"); return }
-  if (!tokenOk()) { if (!fromTap) { status("needtap"); return } try { await getToken(st.scope || S_FILE) } catch (e) { status(e.message === "closed" ? "needtap" : "error", { msg: "Couldn't sign in to Google." }); return } }
+  const hasRO = /drive\.readonly|auth\/drive( |$)/.test(granted);
+  if (!tokenOk() || (fromTap && !hasRO)) { if (!fromTap) { status("needtap"); return } try { await getToken((st.scope || S_FILE) + " " + S_RO) } catch (e) { status(e.message === "closed" ? "needtap" : "error", { msg: "Couldn't sign in to Google." }); return } }
   busy = true; status("syncing");
   try {
     let n = 0; do { again = false; await runSync() } while (again && ++n < 3);

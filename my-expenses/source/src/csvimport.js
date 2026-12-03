@@ -29,8 +29,14 @@ export function niceMerchant(d) {
 }
 export const mkey = s => niceMerchant(s).toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter(Boolean).slice(0, 2).join(" ");
 const INVEST = /treas(ury)? ?dir|treas drct|\bi ?bonds?\b|savings bond|you bought|you sold|reinvestment|redemption|brokerage|\bcd\b.*(purchase|bought)/i;
-const CARDPAY = /payment thank you|autopay|auto pay|auto-pay|credit card payment|card payment|cepay|epay|web pymt|\bpymt\b|bill payment|payment made by|payment received|crd pmt|credit crd|card services|amex|discover e-?pay|capital one|applecard|\belan\b|citi ?card|partner payment/i;
-const SKIP = /transferred (from|to)|payment thank you|bill payment|payment made by|payment received|x money deposit|acctverify|acct verify|verification|transfer deposit|mobile deposit|check deposit|autopay|auto pay|auto-pay|credit card payment|card payment|online (payment|transfer)|transfer (to|from)|one time transfer|internal transfer|moneyline|electronic funds transfer|\beft\b|epay|cepay|web pymt|\bpymt\b|you bought|you sold|reinvestment|redemption|new account|refund credit balance|offer \d+ |promotional apr|membership fee .*0\.00|funding deposit|acct fund|wire transfer to|zelle (to|payment to)|venmo cashout|balance transfer/i;
+// Paying a credit card is not spending. Clear wording, or a card company's name + "payment".
+// Words like AUTOPAY / EPAY / PYMT alone are also used by real bills (AT&T EPAY, BMWFS PYMT), so on their own
+// they only count as a card payment when money comes IN (that's how a payment looks on the card's own statement).
+const CARDPAY = /payment thank you|payment made by|payment received|credit card payment|card payment|crd pmt|credit crd|card services|partner payment|automatic payment - thank/i;
+const ISSUER = /\bciti\b|citibank|citi ?card|\bchase\b|amex|american express|discover|capital one|apple ?card|barclay|\belan\b|fidelity (visa|rewards|credit)|\bcc\b|credit ?card|mastercard/i;
+const PAYWORD = /pay|pymt|pmt|payment/i;
+const AMBIG = /autopay|auto pay|auto-pay|auto-?pmt|automatic payment|e-?pay\b|epay|web pymt|\bpymt\b|\bpmt\b|bill payment/i;
+const SKIP = /transferred (from|to)|payment thank you|payment made by|payment received|x money deposit|acctverify|acct verify|verification|transfer deposit|mobile deposit|check deposit|credit card payment|card payment|online (payment|transfer)|transfer (to|from)|one time transfer|internal transfer|moneyline|electronic funds transfer|\beft\b|you bought|you sold|reinvestment|redemption|new account|refund credit balance|offer \d+ |promotional apr|membership fee .*0\.00|funding deposit|acct fund|wire transfer to|zelle (to|payment to)|venmo cashout|balance transfer/i;
 export function readBankCSV(text, fileName = "") {
   const all = parseCSV(text.replace(/^﻿/, ""));
   const hi = all.findIndex(r => r.some(c => /date/i.test(c)) && r.some(c => /amount|debit|credit/i.test(c)));
@@ -52,7 +58,7 @@ export function readBankCSV(text, fileName = "") {
     const cents = Math.round(v * 100); // + money in, - money out
     const key = [date, cents, desc].join("|"); seen[key] = (seen[key] || 0) + 1;
     const dt = desc + " " + type;
-    const skip = cents === 0 ? "zero" : pending ? "pending" : INVEST.test(dt) ? "investment" : CARDPAY.test(dt) || /^payment$/i.test(type) ? "card payment" : SKIP.test(dt) ? "transfer" : "";
+    const skip = cents === 0 ? "zero" : pending ? "pending" : INVEST.test(dt) ? "investment" : CARDPAY.test(dt) || /^payment$/i.test(type) || (ISSUER.test(dt) && PAYWORD.test(dt)) || (cents > 0 && AMBIG.test(dt)) ? "card payment" : SKIP.test(dt) ? "transfer" : "";
     out.push({ date, cents, desc, type, skip, key: fnv(key) + "-" + seen[key] });
   }
   return { fmt, rows: out };

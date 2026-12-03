@@ -6,7 +6,7 @@ import { readPdf } from "./pdfreceipt.js";
 import { photosReady, photosSignIn, pickFromPhotos, preloadPhotos } from "./gphotos.js";
 import { sfDefault, sfRows } from "./simplifi.js";
 import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
-import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect } from "./gdrive.js";
+import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect, importPendingCsv } from "./gdrive.js";
 // Any change saved on this device is also sent to Google Drive (when Drive sync is on).
 for (const k of ["putItem", "putItems"]) { const f = store[k]; store[k] = async (...a) => { const r = await f(...a); syncChanged(); return r } }
 { const f = store.setMeta; store.setMeta = async (k, v) => { const r = await f(k, v); if (["settings", "budget", "balances", "invest"].includes(k)) syncChanged(); return r } }
@@ -1039,7 +1039,40 @@ $("#syncChip").onclick = () => syncNow(true);
 $("#gNow").onclick = () => syncNow(true);
 $("#gOn").onclick = () => syncConnect();
 $("#gOff").onclick = () => syncDisconnect();
-initSync({ getMeta: k => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v), build: () => buildExport(false), merge: async p => { await mergeIn(p); ensureCats() }, onStatus: s => { gs = s; paintSync() } });
+/* ---------- bank CSVs dropped in Drive's "Banking CSV Files" folder ---------- */
+async function importCsvFromDrive(name, text, fid, accOver) {
+  const head = text.slice(0, 400).toLowerCase();
+  if (/payee/.test(head) && /category/.test(head) && /exclusion|reviewed/.test(head)) return { acc: "", added: 0, note: "Simplifi export: bring it in by hand on Settings" };
+  let r; try { r = readBankCSV(text, name) } catch { return { acc: "", added: 0, note: "couldn't read it" } }
+  const acc = accOver || guessAcc(name, r.fmt);
+  const pend = (await store.getMeta("csvPending")) || [];
+  if (!acc) { if (!pend.some(p => p.id === fid)) { pend.push({ id: fid, name, fmt: r.fmt, n: r.rows.length }); await store.setMeta("csvPending", pend) } paintCsvNote(); return { needsAcc: true } }
+  const keep = csvState; let P; csvState = { ...r, name, acc, from: `${new Date().getFullYear()}-01-01`, over: {} }; try { P = csvPlan() } finally { csvState = keep }
+  const now = new Date().toISOString();
+  const items = P.add.map(r => { const [k, cat] = r.cat.split(":"); const refund = k === "g" && r.cents > 0; return { id: "csv-" + r.key + "-" + fnvAcc(acc), kind: k, cents: k === "g" ? -r.cents : r.cents, merchant: niceMerchant(r.desc), cat, date: r.date, y: +r.date.slice(0, 4), note: [refund ? "Refund" : "", r.desc].filter(Boolean).join(" · ").slice(0, 200), receipt: null, src: "csv-drive", account: acc, by: me, deleted: false, created: now, updated: now } }).filter(x => !allItems.has(x.id));
+  if (items.length) { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild() }
+  if (pend.some(p => p.id === fid)) await store.setMeta("csvPending", pend.filter(p => p.id !== fid));
+  return { acc, added: items.length, have: P.have.length, skip: P.skip.filter(x => x.skip !== "zero").length, pending: P.skip.filter(x => x.skip === "pending").length, ids: items.map(x => x.id) };
+}
+let csvMsg = null;
+async function paintCsvNote() {
+  const box = $("#csvNote"), pend = (await store.getMeta("csvPending")) || [];
+  let h = "";
+  if (csvMsg?.needAccess) h += `<div class="cn"><span>📂 Spendo needs your OK to read the <b>Banking CSV Files</b> folder in Google Drive.</span><button class="btn main" type="button" id="cnAllow">Allow</button></div>`;
+  if (csvMsg?.done) for (const d of csvMsg.done) { const items = (d.ids || []).map(id => allItems.get(id)).filter(Boolean); h += `<div class="cn"><span>📥 <b>${esc(d.name)}</b>${d.acc ? ` → ${esc(d.acc)}` : ""}: ${d.added ? `<b>${d.added} new</b> added` : "nothing new"}${d.have ? ` · ${d.have} already in the app` : ""}${d.skip ? ` · ${d.skip} skipped (payments, transfers${d.pending ? ", still processing" : ""})` : ""}${d.note ? ` · ${esc(d.note)}` : ""}.</span>${items.length ? tap(reg("New from " + d.name, items.sort(byDate)), "Review") : ""}<button class="linkbtn cnX" type="button" aria-label="Dismiss">×</button></div>` }
+  for (const p of pend) h += `<div class="cn"><span>📂 <b>${esc(p.name)}</b> (${p.n} rows) — which account is it?</span><select data-pacc="${esc(p.id)}"><option value="">Choose…</option>${allAccounts().filter(a => !accInfo(a).closed).map(a => `<option>${esc(a)}</option>`).join("")}</select></div>`;
+  box.innerHTML = h; box.hidden = !h;
+}
+$("#csvNote").addEventListener("click", e => {
+  if (e.target.id === "cnAllow") { csvMsg = null; paintCsvNote(); syncNow(true) }
+  if (e.target.classList.contains("cnX")) { csvMsg = null; paintCsvNote() }
+});
+$("#csvNote").addEventListener("change", async e => {
+  const id = e.target.dataset.pacc; if (!id || !e.target.value) return; const pend = (await store.getMeta("csvPending")) || [], p = pend.find(x => x.id === id);
+  try { const res = await importPendingCsv(id, p.name, e.target.value); csvMsg = { done: [{ name: p.name, ...res }] }; paintCsvNote() } catch (err) { console.warn(err); toast("Couldn't bring that file in. Tap Sync and try again.") }
+});
+paintCsvNote();
+initSync({ importCsv: importCsvFromDrive, onCsv: m => { csvMsg = m.needAccess ? { needAccess: true } : { done: m.done }; paintCsvNote() }, getMeta: k => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v), build: () => buildExport(false), merge: async p => { await mergeIn(p); ensureCats() }, onStatus: s => { gs = s; paintSync() } });
 
 /* ---------- startup ---------- */
 function showApp(on) { document.querySelectorAll("#app > section").forEach(x => x.style.display = on ? "" : "none"); $("#hello").hidden = on }

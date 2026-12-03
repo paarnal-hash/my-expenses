@@ -381,3 +381,11 @@ nav{margin-top:0}
 .srow{grid-template-columns:1fr 110px 28px}
 .srow .taxbtn{grid-column:2/3;grid-row:3;border:1px dashed var(--line);background:none;color:#9cc9ff;border-radius:10px;padding:6px 4px;font:800 12.5px/1 Nunito,sans-serif;cursor:pointer}
 .srow .newcat{grid-column:1/-1}
+
+/* new bank files from Drive */
+.csvnote{display:grid;gap:8px;margin:0 0 14px}
+.csvnote[hidden]{display:none}
+.csvnote .cn{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;background:#4da3ff1c;border:1px solid #4da3ff55;font-size:15px}
+.csvnote .cn>span{flex:1;min-width:200px}
+.csvnote .cn select{width:auto;min-width:180px}
+.csvnote .cnX{font-size:22px;padding:0 6px}
