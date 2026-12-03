@@ -256,7 +256,7 @@ function filtered() {
 function clean(items) {
   return (Array.isArray(items) ? items : []).map(it => {
     const k = /ingreso|income/i.test(it.kind || "") ? "i" : "g";
-    return { kind: k, amount: Math.abs(parseFloat(String(it.amount).replace(/[^0-9.\-]/g, ""))) || 0, merchant: String(it.merchant || "").slice(0, 80), cat: cats[k].some(c => c.id === it.category) ? it.category : "otros", date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || "") ? it.date : todayStr(), note: String(it.note || "").slice(0, 140) };
+    return { kind: k, amount: Math.abs(parseFloat(String(it.amount).replace(/[^0-9.\-]/g, ""))) || 0, merchant: String(it.merchant || "").slice(0, 80), cat: cats[k].some(c => c.id === it.category) ? it.category : "otros", date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || "") ? it.date : todayStr(), note: String(it.note || "").slice(0, 140), ...(it.sub ? { sub: String(it.sub).slice(0, 60) } : {}) };
   }).filter(it => it.amount > 0);
 }
 function dayShift(t) {
@@ -264,14 +264,43 @@ function dayShift(t) {
   if (/antier|anteayer|antes de ayer|day before yesterday/.test(low)) d.setDate(d.getDate() - 2); else if (/\bayer\b|\byesterday\b/.test(low)) d.setDate(d.getDate() - 1); else return null;
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
+// Finds a category (or a detail like "Pillows") the person named in what they typed or said.
+function typedCat(low, k) {
+  const norm = x => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[&,()/]/g, " ").replace(/\s+/g, " ").trim();
+  const t = " " + norm(low) + " ", has = w => w.length > 2 && t.includes(" " + w + " ");
+  const marker = (t.match(/ (?:for|on|category|cat|para|categoria|en la categoria|como) ([a-z0-9 ]{3,40})/) || [])[1] || "";
+  const stem = w => w.replace(/(es|s)$/, "");
+  let best = null, score = 0;
+  for (const c of cats[k]) {
+    const n = norm(c.name), first = n.split(" ")[0];
+    let sc = has(n) ? 4 : 0;
+    if (!sc && marker && (marker.startsWith(n) || stem(marker.split(" ")[0]) === stem(first))) sc = 3.5;
+    if (!sc && first.length > 3 && has(first) && !["home", "the", "and"].includes(first)) sc = 2.5;
+    if (sc > score) { score = sc; best = { cat: c.id } }
+  }
+  if (k === "g") { // details used before (Kitchen supplies, Pillows, Parking…)
+    const m = new Map(); for (const x of allItems.values()) { if (x.deleted || x.kind !== "g") continue; const d = subOf(x); if (d && d.length > 3) { const key = norm(d), e = m.get(key) || { d, cats: {} }; e.cats[x.cat] = (e.cats[x.cat] || 0) + 1; m.set(key, e) } }
+    for (const [key, e] of m) if (has(key) || (marker && marker.startsWith(key))) { const sc = 3 + key.length / 100; if (sc > score || (best && best.cat && sc >= 3 && !best.sub && score < 4)) { const cat = Object.entries(e.cats).sort((a, b) => b[1] - a[1])[0][0]; if (sc > score) { score = sc; best = { cat, sub: e.d } } else if (best.cat === cat) best.sub = e.d } }
+    if (!best) { const g = GROUPS.find(g => has(norm(g.name)) || (marker && marker.startsWith(norm(g.name)))); if (g) best = { cat: g.cats.includes("casa") ? "casa" : g.cats[0] } }
+  }
+  return best;
+}
 function localParse(t) {
   const out = []; const when = dayShift(t) || todayStr();
   for (const p of t.split(/\s+(?:y|and)\s+|,(?!\d{3})|;|\n/i)) {
     const m = p.match(/\$?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)/); if (!m) continue; const low = p.toLowerCase();
     const kind = /me pagaron|nos dio|me dio|nos dieron|recib[ií]|sueldo|salario|bono|ingreso|me entr[óo]|nos entr[óo]|dep[óo]sito|cobr[ée]|gave (us|me)|paid (us|me)|got paid|received|paycheck|salary|bonus|income|deposit|came in|refund/.test(low) ? "ingreso" : "gasto"; const k = kind === "ingreso" ? "i" : "g";
     const has = h => { h = h.trim().toLowerCase(); return h.length > 1 && new RegExp("(^|[^\\p{L}])" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^\\p{L}])", "u").test(low) };
-    const c = cats[k].find(c => [c.name, ...(c.hint || "").split(",")].some(has));
-    out.push({ kind, amount: parseFloat(/,\d{3}/.test(m[1]) ? m[1].replace(/,/g, "") : m[1].replace(",", ".")), merchant: ((p.match(/\b(?:en|at|from)\s+(.+?)(?:\s+(?:ayer|hoy|antier|anteayer|yesterday|today|the day before yesterday))?$/i) || [])[1] || (kind === "ingreso" && c ? c.name : "")).trim(), category: c ? c.id : "otros", date: when, note: "" });
+    // Category you name ("for bedding", "category groceries", "para hallacas") wins; then a detail you've used before; then the usual hints.
+    const said = typedCat(low, k), hinted = cats[k].find(c => [c.name, ...(c.hint || "").split(",")].some(has));
+    const c = said?.cat ? catOf(k, said.cat) : hinted;
+    let merchant = ((p.match(/\b(?:en|at|from)\s+(.+?)(?:\s+(?:ayer|hoy|antier|anteayer|yesterday|today|the day before yesterday))?$/i) || [])[1] || "");
+    merchant = merchant.replace(/\s+(?:for|on|in|category|cat\.?|para|categor[ií]a|como|de)\s+.*$/i, "").replace(/\s+(?:ayer|hoy|yesterday|today)$/i, "").trim();
+    if (c && merchant) { const words = [said?.sub, c.name, c.name.split(/[ &,]/)[0]].filter(w => w && w.length > 3).map(w => w.toLowerCase()); for (const w of words) { const i = merchant.toLowerCase().lastIndexOf(" " + w); if (i > 0 && i + w.length + 1 >= merchant.length - 1) { merchant = merchant.slice(0, i).trim(); break } } }
+    if (!merchant && kind === "ingreso" && c) merchant = c.name;
+    let cat = c ? c.id : "otros";
+    if (!said?.cat && !hinted && merchant && k === "g") { const g = csvGuess({ desc: merchant, cents: -1 }, true, learnedCats()).slice(2); if (g !== "otros") cat = g }
+    out.push({ kind, amount: parseFloat(/,\d{3}/.test(m[1]) ? m[1].replace(/,/g, "") : m[1].replace(",", ".")), merchant, category: cat, sub: said?.sub || "", date: when, note: "" });
   }
   return clean(out);
 }
@@ -312,7 +341,7 @@ function drawReview() {
     (pendingReceipt && receiptLines.length ? `<details class="rlines" open><summary>${receiptLines.length} items read from the receipt · ${money(Math.round(receiptLines.reduce((a, x) => a + x.price, 0) * 100))}</summary><ul>${receiptLines.map(x => `<li><span>${esc(x.name)}</span><b>${x.price.toFixed(2)}</b></li>`).join("")}</ul>${(() => { const t = receiptLines.reduce((a, x) => a + x.price, 0); return receiptSub && Math.abs(t - receiptSub) > .02 ? `<p class="warnline">These add up to ${money(Math.round(t * 100))}, but the receipt's subtotal is ${money(Math.round(receiptSub * 100))}. A price was probably misread; the total above comes from the receipt's TOTAL line.</p>` : receiptSub ? `<p class="okline">✓ Items match the receipt's subtotal.</p>` : "" })()}<p class="muted small">The items are saved in the note.</p></details>` : "") +
     pending.map((p, i) => `<div class="item" data-i="${i}"><label class="full">Type<span class="seg" data-kind="${i}"><button type="button" data-v="g" class="${p.kind === "g" ? "on" : ""}">I spent</button><button type="button" data-v="i" class="${p.kind === "i" ? "on" : ""}">Came in</button></span></label>
  <label>Amount ($)<input type="number" inputmode="decimal" step="0.01" min="0" data-f="amount" value="${esc(p.amount)}"></label>
- <label>Category<select data-f="cat">${catOptions(p.kind, p.cat, true)}</select></label><label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
+ <label>Category<select data-f="cat">${catOptions(p.kind, p.cat, true)}</select></label>${p.kind === "g" ? `<label>Detail <span class="muted small">(optional)</span><input data-f="sub" value="${esc(p.sub || "")}" placeholder="e.g. Pillows"></label>` : ""}<label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
  <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label>Account<select data-f="account">${accOptions(p.account ?? lastAcc)}</select></label><label>Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
  <div class="full itemlinks">${p.kind === "g" ? `<button class="linkbtn" type="button" data-split="${i}">＋ Split into another category</button>` : ""}${pending.length > 1 ? `<button class="linkbtn" type="button" data-rm="${i}" style="color:var(--warn)">Remove this one</button>` : ""}</div>${p.grp && pending[i + 1]?.grp !== p.grp ? (() => { const g = pending.filter(q => q.grp === p.grp), t = g.reduce((a, q) => a + (+q.amount || 0), 0); return `<p class="splitsum full">Split into ${g.length} categories · together ${money(Math.round(t * 100))}${p.splitTotal ? (Math.abs(t - p.splitTotal) < .005 ? " ✓ matches the original" : ` · the charge was ${money(Math.round(p.splitTotal * 100))}, ${t < p.splitTotal ? money(Math.round((p.splitTotal - t) * 100)) + " still to assign" : money(Math.round((t - p.splitTotal) * 100)) + " too much"}`) : ""}</p>` })() : ""}</div>`).join("") +
     `<div class="row savebar"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
@@ -330,9 +359,9 @@ $("#review").addEventListener("click", async e => {
     e.target.disabled = true; let receiptId = null;
     if (pendingReceipt && ok.some(p => p.kind === "g")) { try { receiptId = "r" + newId(); await store.putReceipt(receiptId, pendingReceipt) } catch (err) { console.warn(err) } }
     let n = 0;
-    for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto", ...(p.grp && p.kind === "g" ? { grp: p.grp } : {}) }); n++ }
+    for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto", ...(p.grp && p.kind === "g" ? { grp: p.grp } : {}), ...(p.sub && p.kind === "g" ? { sub: String(p.sub).trim() } : {}) }); n++ }
     const la = ok[ok.length - 1].account || ""; if (la !== lastAcc) { lastAcc = la; store.setMeta("lastAcc", la).catch(() => { }) }
-    pending = []; pendingReceipt = null; receiptLines = []; drawReview(); $("#txt").value = ""; status(n > 1 ? `Rawr! Saved ${n} entries.` : "Rawr! Saved."); gulp(); setTimeout(() => status(""), 3500);
+    pending = []; pendingReceipt = null; receiptLines = []; drawReview(); $("#txt").value = ""; status(n > 1 ? `Rawr! Saved ${n} entries.` : "Rawr! Saved."); syncNow(true); gulp(); setTimeout(() => status(""), 3500);
   }
 });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + (deviceId || "").slice(0, 4);
