@@ -119,7 +119,7 @@ function subOf(e) { if (e.sub) return e.sub; if (e.cat === "mami" && e.kind === 
 const subs = cat => { const m = new Map(); for (const e of allItems.values()) if (!e.deleted && e.cat === cat) { const s = subOf(e); if (s) m.set(s.toLowerCase(), s) } return [...m.values()].sort() };
 function row(e) {
   const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i", sub = subOf(e);
-  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))}${e.grp && !inc ? ` <span class="splitb">split</span>` : ""} · ${MES[+m - 1]} ${+d}${e.note && e.note !== accName(e.account) && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))}${e.grp && !inc ? ` <span class="splitb">split</span>` : ""}${e.pending ? ` <span class="pendb">processing</span>` : ""} · ${MES[+m - 1]} ${+d}${e.note && e.note !== accName(e.account) && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
 }
 function gbars(list, label) {
   const by = {}; list.forEach(e => { const g = groupOf("g", e.cat); (by[g.id] ||= { g, t: 0, ents: [], sub: {} }); by[g.id].t += e.cents; by[g.id].ents.push(e); const sn = chipName(e, g.cats.length > 1); if (sn) by[g.id].sub[sn] = (by[g.id].sub[sn] || 0) + e.cents });
@@ -667,17 +667,31 @@ function csvPlan() {
   const S = csvState, isCard = accInfo(S.acc || "").t === "card", learned = learnedCats();
   const mine0 = [...allItems.values()].filter(x => !x.deleted && accName(x.account) === S.acc), gsum = {};
   for (const x of mine0) if (x.grp && x.kind === "g") { const g = (gsum[x.grp] ||= { ...x, id: "grp:" + x.grp, cents: 0 }); g.cents += x.cents }
-  const mine = mine0.filter(x => !(x.grp && x.kind === "g")).concat(Object.values(gsum));
-  const used = new Set(), res = { add: [], have: [], skip: [], old: [] };
+  // "processing" entries from earlier files: replaced when the bank posts them
+  const pend = mine0.filter(x => x.pending), dropSet = new Set();
+  const mine = mine0.filter(x => !x.pending && !(x.grp && x.kind === "g")).concat(Object.values(gsum));
+  const used = new Set(), res = { add: [], have: [], skip: [], old: [], pend: [], drop: [] };
+  const sameMoney = (x, r) => (x.kind === "g" ? x.cents === -r.cents : x.cents === r.cents);
+  const near = (a, b, d) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) <= d * 864e5;
+  const matchPend = r => pend.find(x => !dropSet.has(x.id) && sameMoney(x, r) && near(x.date, r.date, 7));
   for (const r of S.rows) {
     if (r.date < S.from) { res.old.push(r); continue }
+    if (r.skip === "pending") {
+      const id = "pend-" + r.key + "-" + fnvAcc(S.acc);
+      if (pend.some(x => x.id === id) || matchPend(r) || mine.some(x => sameMoney(x, r) && near(x.date, r.date, 2) && x.src !== "csv-pending")) { res.skip.push(r); continue }
+      res.pend.push({ ...r, cat: S.over[r.key] || csvGuess(r, isCard, learned) }); continue;
+    }
     if (r.skip) { res.skip.push(r); continue }
+    let fromP = null; { const p = matchPend(r); if (p) { dropSet.add(p.id); res.drop.push(p.id); fromP = p } }
     const exp = -r.cents, t = new Date(r.date).getTime();
     const hit = mine.find(x => !used.has(x.id) && (x.kind === "g" ? x.cents === exp : x.cents === r.cents) && Math.abs(new Date(x.date).getTime() - t) <= 4 * 864e5);
     if (!hit && r.cents < 0) { const same = mine.filter(x => !used.has(x.id) && x.kind === "g" && Math.abs(new Date(x.date).getTime() - t) <= 864e5); outer: for (let i = 0; i < same.length; i++) for (let j = i + 1; j < same.length; j++) if (same[i].cents + same[j].cents === exp) { used.add(same[i].id); used.add(same[j].id); res.have.push(r); r._done = 1; break outer } if (r._done) continue }
     if (hit) { used.add(hit.id); res.have.push(r); continue }
-    res.add.push({ ...r, cat: S.over[r.key] || csvGuess(r, isCard, learned) });
+    res.add.push({ ...r, cat: S.over[r.key] || (fromP ? fromP.kind + ":" + fromP.cat : csvGuess(r, isCard, learned)), ...(fromP?.sub ? { sub: fromP.sub } : {}) });
   }
+  // a processing entry the bank no longer shows (cancelled or declined) disappears once the file is a week past it
+  const newest = S.rows.reduce((m, r) => r.date > m ? r.date : m, "");
+  for (const x of pend) if (!dropSet.has(x.id) && newest && x.date < newest && !near(x.date, newest, 7) && !S.rows.some(r => sameMoney(x, r) && near(x.date, r.date, 7))) { dropSet.add(x.id); res.drop.push(x.id) }
   return res;
 }
 function drawCsv() {
@@ -686,9 +700,9 @@ function drawCsv() {
   st.textContent = `This looks like a ${S.fmt} file with ${S.rows.length} transactions.`;
   const opt = sel => ["g", "i"].map(k => `<optgroup label="${k === "g" ? "Expenses" : "Income"}">${cats[k].map(c => `<option value="${k}:${esc(c.id)}" ${sel === k + ":" + c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
   $("#impOut").innerHTML = `<div class="row"><label style="flex:1;min-width:200px">Which account is it?<select id="csvAcc"><option value="">Choose…</option>${allAccounts().map(a => `<option ${a === S.acc ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></label><label style="flex:1;min-width:160px">Starting from<input id="csvFrom" type="date" value="${S.from}"></label></div>
-  ${S.acc ? `<div class="bstat ok small">${P.add.length} new to add (${nG.length} expenses, ${nI.length} income) · ${P.have.length} already in the app · ${P.skip.length} skipped${P.skip.length ? " (" + Object.entries(P.skip.reduce((m, r) => (m[r.skip] = (m[r.skip] || 0) + 1, m), {})).filter(([k]) => k !== "zero").map(([k, n]) => `${n} ${k === "card payment" ? "card payment" + (n > 1 ? "s" : "") : k === "investment" ? "investment" + (n > 1 ? "s" : "") : k === "transfer" ? "transfer" + (n > 1 ? "s" : "") : "pending"}`).join(", ") + ")" : ""}: they aren't expenses${P.old.length ? ` · ${P.old.length} before ${S.from}` : ""}</div>
-  ${P.add.length ? `<p class="muted small">Check the category of each one before importing. Money going out is an expense; money coming back to a card is a refund.</p><ul class="list">${P.add.slice(0, 300).map(r => `<li style="display:flex;gap:10px;align-items:center;cursor:default"><span class="t" style="flex:1;min-width:0"><b>${esc(niceMerchant(r.desc))}</b><span class="muted small">${r.date} · ${esc(r.desc.slice(0, 70))}</span><select data-ck="${r.key}" style="margin-top:6px">${opt(r.cat)}</select></span><span class="amt ${r.cents > 0 ? "inc" : ""}">${r.cents > 0 ? "+" : ""}${money(Math.abs(r.cents))}</span></li>`).join("")}${P.add.length > 300 ? `<li class="empty">Showing 300 of ${P.add.length}; the rest use the suggested category.</li>` : ""}</ul>
-  <div class="row"><button class="btn main" id="csvGo" type="button">Add ${P.add.length} new entries</button></div>` : '<p class="muted">Nothing new: everything in this file is already in the app. 👍</p>'}` : '<p class="muted">Choose the account so I can check what\'s new.</p>'}`;
+  ${S.acc ? `<div class="bstat ok small">${P.add.length} new to add (${nG.length} expenses, ${nI.length} income)${P.pend.length ? ` · ${P.pend.length} still processing (shown until posted)` : ""}${P.drop.length ? ` · ${P.drop.length} processing now posted` : ""} · ${P.have.length} already in the app · ${P.skip.length} skipped${P.skip.length ? " (" + Object.entries(P.skip.reduce((m, r) => (m[r.skip] = (m[r.skip] || 0) + 1, m), {})).filter(([k]) => k !== "zero").map(([k, n]) => `${n} ${k === "card payment" ? "card payment" + (n > 1 ? "s" : "") : k === "investment" ? "investment" + (n > 1 ? "s" : "") : k === "transfer" ? "transfer" + (n > 1 ? "s" : "") : "pending"}`).join(", ") + ")" : ""}: they aren't expenses${P.old.length ? ` · ${P.old.length} before ${S.from}` : ""}</div>
+  ${P.add.length || P.pend.length || P.drop.length ? `<p class="muted small">Check the category of each one before importing. Money going out is an expense; money coming back to a card is a refund.</p><ul class="list">${P.add.slice(0, 300).map(r => `<li style="display:flex;gap:10px;align-items:center;cursor:default"><span class="t" style="flex:1;min-width:0"><b>${esc(niceMerchant(r.desc))}</b><span class="muted small">${r.date} · ${esc(r.desc.slice(0, 70))}</span><select data-ck="${r.key}" style="margin-top:6px">${opt(r.cat)}</select></span><span class="amt ${r.cents > 0 ? "inc" : ""}">${r.cents > 0 ? "+" : ""}${money(Math.abs(r.cents))}</span></li>`).join("")}${P.add.length > 300 ? `<li class="empty">Showing 300 of ${P.add.length}; the rest use the suggested category.</li>` : ""}</ul>
+  <div class="row"><button class="btn main" id="csvGo" type="button">${P.add.length ? `Add ${P.add.length} new entries` : "Update"}${P.pend.length ? ` + ${P.pend.length} processing` : ""}</button></div>` : '<p class="muted">Nothing new: everything in this file is already in the app. 👍</p>'}` : '<p class="muted">Choose the account so I can check what\'s new.</p>'}`;
 }
 $("#impOut").addEventListener("change", e => {
   if (!csvState) return;
@@ -697,10 +711,17 @@ $("#impOut").addEventListener("change", e => {
 $("#impOut").addEventListener("click", async e => {
   if (e.target.id !== "csvGo" || !csvState) return; const b = e.target; b.disabled = true;
   const P = csvPlan(), now = new Date().toISOString(), S = csvState;
-  const items = P.add.map(r => { const [k, cat] = r.cat.split(":"); const refund = k === "g" && r.cents > 0; return { id: "csv-" + r.key + "-" + fnvAcc(S.acc), kind: k, cents: k === "g" ? -r.cents : r.cents, merchant: niceMerchant(r.desc), cat, date: r.date, y: +r.date.slice(0, 4), note: [refund ? "Refund" : "", r.desc].filter(Boolean).join(" · ").slice(0, 200), receipt: null, src: "csv", account: S.acc, by: me, deleted: false, created: now, updated: now } }).filter(x => !allItems.has(x.id));
-  try { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild(); $("#impStatus").textContent = `Done! Added ${items.length} entries to ${S.acc}.`; csvState = null; $("#impOut").innerHTML = "" }
+  const B = csvItems(P, S.acc, "csv"), items = B.all;
+  try { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild(); $("#impStatus").textContent = `Done! Added ${B.add.length} entries to ${S.acc}${B.pend.length ? `, plus ${B.pend.length} still processing` : ""}${B.drop.length ? `; ${B.drop.length} processing entr${B.drop.length > 1 ? "ies" : "y"} updated (posted or cancelled)` : ""}.`; csvState = null; $("#impOut").innerHTML = "" }
   catch (err) { console.warn(err); b.disabled = false; b.textContent = "Something failed. Tap again (nothing is duplicated)." }
 }, true);
+function csvItems(P, acc, src) {
+  const now = new Date().toISOString();
+  const mk = (r, pending) => { const [k, cat] = r.cat.split(":"); const refund = k === "g" && r.cents > 0; return { id: (pending ? "pend-" : "csv-") + r.key + "-" + fnvAcc(acc), kind: k, cents: k === "g" ? -r.cents : r.cents, merchant: niceMerchant(r.desc), cat, date: r.date, y: +r.date.slice(0, 4), note: [pending ? "Processing" : "", refund ? "Refund" : "", r.desc].filter(Boolean).join(" · ").slice(0, 200), receipt: null, ...(r.sub ? { sub: r.sub } : {}), src: pending ? "csv-pending" : src, account: acc, by: me, deleted: false, created: now, updated: now, ...(pending ? { pending: true } : {}) } };
+  const add = P.add.map(r => mk(r, false)).filter(x => !allItems.has(x.id)), pend = P.pend.map(r => mk(r, true)).filter(x => !allItems.has(x.id));
+  const drop = P.drop.map(id => allItems.get(id)).filter(Boolean).map(x => ({ ...x, deleted: true, updated: now }));
+  return { add, pend, drop, all: [...add, ...pend, ...drop] };
+}
 const fnvAcc = a => { let h = 0x811c9dc5; for (let i = 0; i < a.length; i++) { h ^= a.charCodeAt(i); h = Math.imul(h, 0x01000193) } return (h >>> 0).toString(36).slice(0, 4) };
 function drawImport() {
   const kept = sfData.filter(sfCatOf), skip = sfData.length - kept.length;
@@ -1001,7 +1022,7 @@ async function mergeIn(p) {
     if (!cur) { if (!x.deleted) added++; changed.push(x) }
     else if (String(x.updated) > String(cur.updated)) { if (x.deleted && !cur.deleted) removed++; else if (!x.deleted) updated++; changed.push(x) }
   }
-  const clean = changed.map(x => { const o = { account: x.account ? String(x.account).slice(0, 80) : "", id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat); if (x.sub) o.sub = String(x.sub).slice(0, 60); if (x.grp) o.grp = String(x.grp).slice(0, 40);  return o });
+  const clean = changed.map(x => { const o = { account: x.account ? String(x.account).slice(0, 80) : "", id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat); if (x.sub) o.sub = String(x.sub).slice(0, 60); if (x.grp) o.grp = String(x.grp).slice(0, 40); if (x.pending) o.pending = true;  return o });
   await store.putItems(clean); clean.forEach(x => allItems.set(x.id, x));
   if (Array.isArray(p.receipts) && p.receipts.length) {
     const have = new Set(await store.receiptIds());
@@ -1048,18 +1069,17 @@ async function importCsvFromDrive(name, text, fid, accOver) {
   const pend = (await store.getMeta("csvPending")) || [];
   if (!acc) { if (!pend.some(p => p.id === fid)) { pend.push({ id: fid, name, fmt: r.fmt, n: r.rows.length }); await store.setMeta("csvPending", pend) } paintCsvNote(); return { needsAcc: true } }
   const keep = csvState; let P; csvState = { ...r, name, acc, from: `${new Date().getFullYear()}-01-01`, over: {} }; try { P = csvPlan() } finally { csvState = keep }
-  const now = new Date().toISOString();
-  const items = P.add.map(r => { const [k, cat] = r.cat.split(":"); const refund = k === "g" && r.cents > 0; return { id: "csv-" + r.key + "-" + fnvAcc(acc), kind: k, cents: k === "g" ? -r.cents : r.cents, merchant: niceMerchant(r.desc), cat, date: r.date, y: +r.date.slice(0, 4), note: [refund ? "Refund" : "", r.desc].filter(Boolean).join(" · ").slice(0, 200), receipt: null, src: "csv-drive", account: acc, by: me, deleted: false, created: now, updated: now } }).filter(x => !allItems.has(x.id));
-  if (items.length) { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild() }
+  const B = csvItems(P, acc, "csv-drive"), items = B.add;
+  if (B.all.length) { await store.putItems(B.all); B.all.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild() }
   if (pend.some(p => p.id === fid)) await store.setMeta("csvPending", pend.filter(p => p.id !== fid));
-  return { acc, added: items.length, have: P.have.length, skip: P.skip.filter(x => x.skip !== "zero").length, pending: P.skip.filter(x => x.skip === "pending").length, ids: items.map(x => x.id) };
+  return { acc, added: items.length, have: P.have.length, skip: P.skip.filter(x => x.skip !== "zero" && x.skip !== "pending").length, pendAdded: B.pend.length, posted: B.drop.length, ids: [...items, ...B.pend].map(x => x.id) };
 }
 let csvMsg = null;
 async function paintCsvNote() {
   const box = $("#csvNote"), pend = (await store.getMeta("csvPending")) || [];
   let h = "";
   if (csvMsg?.needAccess) h += `<div class="cn"><span>📂 Spendo needs your OK to read the <b>Banking CSV Files</b> folder in Google Drive.</span><button class="btn main" type="button" id="cnAllow">Allow</button></div>`;
-  if (csvMsg?.done) for (const d of csvMsg.done) { const items = (d.ids || []).map(id => allItems.get(id)).filter(Boolean); h += `<div class="cn"><span>📥 <b>${esc(d.name)}</b>${d.acc ? ` → ${esc(d.acc)}` : ""}: ${d.added ? `<b>${d.added} new</b> added` : "nothing new"}${d.have ? ` · ${d.have} already in the app` : ""}${d.skip ? ` · ${d.skip} skipped (payments, transfers${d.pending ? ", still processing" : ""})` : ""}${d.note ? ` · ${esc(d.note)}` : ""}.</span>${items.length ? tap(reg("New from " + d.name, items.sort(byDate)), "Review") : ""}<button class="linkbtn cnX" type="button" aria-label="Dismiss">×</button></div>` }
+  if (csvMsg?.done) for (const d of csvMsg.done) { const items = (d.ids || []).map(id => allItems.get(id)).filter(Boolean); h += `<div class="cn"><span>📥 <b>${esc(d.name)}</b>${d.acc ? ` → ${esc(d.acc)}` : ""}: ${d.added ? `<b>${d.added} new</b> added` : "nothing new"}${d.have ? ` · ${d.have} already in the app` : ""}${d.pendAdded ? ` · <b>${d.pendAdded} processing</b> shown until they post` : ""}${d.posted ? ` · ${d.posted} processing entr${d.posted > 1 ? "ies" : "y"} updated (posted or cancelled)` : ""}${d.skip ? ` · ${d.skip} skipped (card payments, transfers)` : ""}${d.note ? ` · ${esc(d.note)}` : ""}.</span>${items.length ? tap(reg("New from " + d.name, items.sort(byDate)), "Review") : ""}<button class="linkbtn cnX" type="button" aria-label="Dismiss">×</button></div>` }
   for (const p of pend) h += `<div class="cn"><span>📂 <b>${esc(p.name)}</b> (${p.n} rows) — which account is it?</span><select data-pacc="${esc(p.id)}"><option value="">Choose…</option>${allAccounts().filter(a => !accInfo(a).closed).map(a => `<option>${esc(a)}</option>`).join("")}</select></div>`;
   box.innerHTML = h; box.hidden = !h;
 }
@@ -1071,6 +1091,7 @@ $("#csvNote").addEventListener("change", async e => {
   const id = e.target.dataset.pacc; if (!id || !e.target.value) return; const pend = (await store.getMeta("csvPending")) || [], p = pend.find(x => x.id === id);
   try { const res = await importPendingCsv(id, p.name, e.target.value); csvMsg = { done: [{ name: p.name, ...res }] }; paintCsvNote() } catch (err) { console.warn(err); toast("Couldn't bring that file in. Tap Sync and try again.") }
 });
+store.getMeta("csvPendV").then(v => { if (!v) { store.setMeta("csvSeen", {}); store.setMeta("csvPendV", 1) } });
 paintCsvNote();
 initSync({ importCsv: importCsvFromDrive, onCsv: m => { csvMsg = m.needAccess ? { needAccess: true } : { done: m.done }; paintCsvNote() }, getMeta: k => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v), build: () => buildExport(false), merge: async p => { await mergeIn(p); ensureCats() }, onStatus: s => { gs = s; paintSync() } });
 
