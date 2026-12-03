@@ -414,7 +414,7 @@ $("#shotGal").onclick = () => $("#fileGal").click();
 preloadPhotos();
 $("#upFiles").onclick = () => $("#fileGal").click();
 // On phones the Upload button already reaches Google Photos and Drive; the direct Google Photos window is for the computer.
-if (matchMedia("(pointer:coarse)").matches) $("#pickPhotos").hidden = true;
+if (/Android|iPhone|iPad/i.test(navigator.userAgent)) $("#pickPhotos").hidden = true;
 let picking = false;
 $("#pickPhotos").onclick = async () => {
   if (picking) return;
