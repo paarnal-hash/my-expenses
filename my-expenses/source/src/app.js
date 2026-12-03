@@ -1116,7 +1116,7 @@ async function importCsvFromDrive(name, text, fid, accOver) {
   if (!acc) { if (!pend.some(p => p.id === fid)) { pend.push({ id: fid, name, fmt: r.fmt, n: r.rows.length }); await store.setMeta("csvPending", pend) } paintCsvNote(); return { needsAcc: true } }
   const keep = csvState; let P; csvState = { ...r, name, acc, from: `${new Date().getFullYear()}-01-01`, over: {} }; try { P = csvPlan() } finally { csvState = keep }
   const B = csvItems(P, acc, "csv-drive"), items = B.add;
-  const balUp = balFromCsv(acc, r.balance);
+  const balUp = balFromCsv(acc, r.balance); if (balUp && !B.all.length) rebuild();
   if (B.all.length) { await store.putItems(B.all); B.all.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild() }
   if (pend.some(p => p.id === fid)) await store.setMeta("csvPending", pend.filter(p => p.id !== fid));
   return { acc, added: items.length, have: P.have.length, skip: P.skip.filter(x => x.skip !== "zero" && x.skip !== "pending").length, pendAdded: B.pend.length, posted: B.drop.length, matched: B.fix.length, bal: balUp ? r.balance : null, ids: [...items, ...B.pend].map(x => x.id) };
