@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; worker-src 'self' blob:; connect-src 'self' data: blob: https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src https://accounts.google.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>Spendosaurus</title>
 <meta name="theme-color" content="#0f1115">
 <link rel="manifest" href="manifest.webmanifest">
@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top" id="topbar">
-  <div class="toprow"><h1>Spendosaurus</h1><div class="who" id="who"></div></div>
+  <div class="toprow"><h1>Spendosaurus</h1><button class="syncchip" id="syncChip" type="button" hidden></button><div class="who" id="who"></div></div>
   <div class="stats hero">
     <div class="heroMain"><b id="sLeft">$0</b><span id="sLeftL">Left to spend this month</span></div>
     <div class="heroSide">
@@ -70,25 +70,34 @@
 </section>
 
 <section id="v-share" hidden>
+  <div class="card" id="gCard">
+    <h2>Google Drive sync</h2>
+    <p class="muted" id="gTxt">Keep this phone, Pete's phone and the website the same, automatically. Spendo saves one file, <b>spendosaurus-data.json</b>, in your Google Drive folder <b>Mancheguitos Apps › Spendosaurus App</b>, signed in as paarnal@gmail.com.</p>
+    <div class="gstate" id="gState"></div>
+    <div class="row" style="gap:10px;margin-top:12px">
+      <button class="bigbtn main" id="gOn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg>Turn on Drive sync</button>
+      <button class="bigbtn main" id="gNow" type="button" hidden><svg class="i" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Sync now</button>
+    </div>
+    <button class="linkbtn" id="gOff" type="button" hidden>Turn off Drive sync on this device</button>
+  </div>
   <div class="card">
-    <h2>Share with <span class="otherName">Pete</span></h2>
-    <p class="muted">Your data lives only on your phones. To see the same thing, pass each other a file: you send it with <b>Quick Share</b> or WhatsApp, and <span class="otherName">Pete</span> opens it with "Receive". New entries and edits from both of you are merged; nothing is duplicated.</p>
+    <h2>Share by file</h2>
+    <p class="muted">Without Drive sync, or as a backup: send a file with <b>Quick Share</b>, email or WhatsApp, and open it on the other device with "Receive". New entries and edits are merged; nothing is duplicated.</p>
     <button class="bigbtn main" id="shareBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg>Send my data</button>
     <label class="check"><input type="checkbox" id="withPhotos" checked> Include receipt photos</label>
     <div style="height:14px"></div>
-    <button class="bigbtn soft" id="recvBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V3M7 10l5 5 5-5M5 14v6h14v-6"/></svg>Receive file from <span class="otherName">Pete</span></button>
+    <button class="bigbtn soft" id="recvBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V3M7 10l5 5 5-5M5 14v6h14v-6"/></svg>Receive a Spendosaurus file</button>
     <input type="file" id="recvFile" hidden>
     <div class="status" id="shareStatus"></div>
   </div>
   <div class="card">
-    <h2>How to stay in sync</h2>
+    <h2>How it works</h2>
     <ol style="margin:6px 0 0;padding-left:22px;line-height:1.7">
-      <li>Ana taps <b>Send my data</b> and sends it to Pete.</li>
-      <li>Pete taps <b>Receive file</b> and picks that file. Now Pete has everything.</li>
-      <li>Pete taps <b>Send my data</b> and sends it back to Ana.</li>
-      <li>Ana taps <b>Receive file</b>. Now you both see the same thing.</li>
+      <li>Turn on Drive sync once on each phone and on the website.</li>
+      <li>Spendo gets the latest when you open it and saves your changes a few seconds after you make them.</li>
+      <li>Google lets the app stay signed in for an hour. After that, the top of the screen shows <b>Tap to sync</b>: one tap and you're up to date.</li>
     </ol>
-    <p class="muted">That file is also your backup: if you lose your phone, receive it on the new one and you get everything back. Do it once a week.</p>
+    <p class="muted">Your data also stays on each device, so Spendo keeps working without internet and catches up when you're back online.</p>
     <p class="muted" id="syncInfo"></p>
   </div>
 </section>

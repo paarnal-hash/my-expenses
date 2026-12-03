@@ -3,6 +3,10 @@ import { store } from "./store.js";
 import { ocr, parseReceiptText } from "./receipt.js";
 import { sfDefault, sfRows } from "./simplifi.js";
 import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
+import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect } from "./gdrive.js";
+// Any change saved on this device is also sent to Google Drive (when Drive sync is on).
+for (const k of ["putItem", "putItems"]) { const f = store[k]; store[k] = async (...a) => { const r = await f(...a); syncChanged(); return r } }
+{ const f = store.setMeta; store.setMeta = async (k, v) => { const r = await f(k, v); if (["settings", "budget", "balances", "invest"].includes(k)) syncChanged(); return r } }
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -827,6 +831,23 @@ async function mergeIn(p) {
   rebuild();
   return { added, updated, removed, photos };
 }
+
+/* ---------- Google Drive sync UI ---------- */
+let gs = { state: "off" };
+const ago = iso => { if (!iso) return ""; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) };
+function paintSync() {
+  const on = gs.state !== "off", chip = $("#syncChip");
+  chip.hidden = !on; chip.className = "syncchip " + gs.state;
+  chip.textContent = { syncing: "Syncing…", ok: "✓ Synced " + ago(gs.last), needtap: "↻ Tap to sync", offline: "Offline", error: "⚠ Tap to sync" }[gs.state] || "";
+  $("#gOn").hidden = on; $("#gNow").hidden = !on; $("#gOff").hidden = !on; $("#gNow").disabled = gs.state === "syncing";
+  $("#gState").innerHTML = !on ? "" : `<b>${{ syncing: "Syncing with Google Drive…", ok: "On · last synced " + ago(gs.last), needtap: "On · tap Sync now to get the latest" + (gs.last ? ` (last synced ${ago(gs.last)})` : ""), offline: "On · offline, will sync when you're back online", error: "On · " + esc(gs.msg || "sync didn't finish") }[gs.state]}</b>`;
+}
+setInterval(() => { if (gs.state === "ok") paintSync() }, 30000);
+$("#syncChip").onclick = () => syncNow(true);
+$("#gNow").onclick = () => syncNow(true);
+$("#gOn").onclick = () => syncConnect();
+$("#gOff").onclick = () => syncDisconnect();
+initSync({ getMeta: k => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v), build: () => buildExport(false), merge: async p => { await mergeIn(p); ensureCats() }, onStatus: s => { gs = s; paintSync() } });
 
 /* ---------- startup ---------- */
 function showApp(on) { document.querySelectorAll("#app > section").forEach(x => x.style.display = on ? "" : "none"); $("#hello").hidden = on }

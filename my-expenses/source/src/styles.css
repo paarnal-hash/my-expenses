@@ -309,3 +309,14 @@ nav{margin-top:0}
 .gbar .gsub{order:4}
 @media (min-width:900px){.gbar{grid-template-columns:minmax(180px,240px) 1fr auto}.gbar .track{grid-column:auto;order:0}}
 @media (min-width:561px){.pie{align-items:start}.pieW{position:sticky;top:20px}}
+
+/* Drive sync */
+.toprow{display:flex;align-items:center;gap:10px}
+.toprow h1{flex:1;min-width:0}
+.syncchip{border:1px solid #ffffff33;background:#ffffff14;color:#e6edf7;border-radius:99px;padding:6px 12px;font:800 13px/1 Nunito,system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.syncchip.ok{color:#9ff5cf;border-color:#4cf0a655}
+.syncchip.needtap,.syncchip.error{background:#ffc75f;color:#3a2600;border-color:#ffc75f}
+.syncchip.syncing{opacity:.8}
+.syncchip[hidden]{display:none}
+.gstate{margin-top:6px;color:#c9d1de}
+#gCard .bigbtn{flex:1}
