@@ -469,6 +469,7 @@ $("#shotRead").onclick = async () => {
     if (s1 > .05 && parts.some(p => p.ocr && !p.text)) { const t2 = []; for (let i = 0; i < n; i++) t2.push(await ocr(parts[i].view, p => status(`Double-checking ${lbl(i)} ${Math.round(p * 100)}%`))); if (score(t2) < s1) texts = t2 }
   } catch (err) { console.warn(err) }
   try { url = n > 1 ? await stitch(parts.map(p => p.view)) : parts[0].view } catch { url = parts[0].view }
+  try { if (localStorage.getItem("spendoDebug")) console.log("SPENDO_OCR " + JSON.stringify(texts)) } catch { }
   let r = { items: [] }; try { r = receiptItems(joinTexts(texts)) } catch (err) { console.warn(err) }
   receiptLines = r.lines || []; receiptSub = r.sub || 0;
   shots = []; drawShots(); $("#shotRead").disabled = false;
