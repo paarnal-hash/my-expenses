@@ -281,16 +281,19 @@ async function shrink(file, max = 1400, q = .8) {
   }
   return c.toDataURL("image/jpeg", .5);
 }
-async function parseReceipt(dataUrl, onProgress) {
-  const text = await ocr(dataUrl, onProgress);
+// Turns the receipt's text into expense(s): total, store, date, and a category learned from your past entries.
+function receiptItems(text) {
   const r = parseReceiptText(text, todayStr());
-  if (!r.total) return { items: [], merchant: r.merchant, date: r.date };
-  const low = (r.merchant || "").toLowerCase();
-  const c = cats.g.find(c => c.id !== "vino" && [c.name, ...(c.hint || "").split(",")].some(h => h.trim().length > 2 && low.includes(h.trim().toLowerCase())));
-  const base = { kind: "g", merchant: r.merchant, date: r.date, note: "" };
+  const learned = learnedCats();
+  let g = csvGuess({ desc: r.merchant || "", cents: -1 }, true, learned).slice(2);
+  if (g === "otros") { const g2 = csvGuess({ desc: text.split(/\n/).slice(0, 8).join(" "), cents: -1 }, true, {}).slice(2); if (g2 !== "otros") g = g2 }
+  if (g === "vino") g = "super";
+  if (!r.total) return { items: [], merchant: r.merchant, date: r.date, cat: g };
+  const acc = allAccounts().filter(a => !accInfo(a).closed).find(a => { const d = (a.match(/\b(\d{4})\b/) || [])[1]; return d && new RegExp(`(?<![\\d.,])${d}(?![\\d.,])`).test(text) }) || "";
+  const base = { kind: "g", merchant: r.merchant, date: r.date, note: "", ...(acc ? { account: acc } : {}) };
   const items = [];
-  if (r.wine && r.wine < r.total - 0.01) { items.push({ ...base, amount: +(r.total - r.wine).toFixed(2), cat: c ? c.id : "super" }); items.push({ ...base, amount: r.wine, cat: "vino", note: "wine/spirits on receipt" }) }
-  else items.push({ ...base, amount: r.total, cat: r.wine ? "vino" : (c ? c.id : "otros") });
+  if (r.wine && r.wine < r.total - 0.01) { items.push({ ...base, amount: +(r.total - r.wine).toFixed(2), cat: g === "otros" ? "super" : g }); items.push({ ...base, amount: r.wine, cat: "vino", note: "wine/spirits on receipt" }) }
+  else items.push({ ...base, amount: r.total, cat: r.wine ? "vino" : g });
   return { items };
 }
 
@@ -363,14 +366,57 @@ $("#go").onclick = go;
 $("#txt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go() } });
 $("#manual").onclick = () => { status(""); showReview([{ kind: "g", amount: "", merchant: "", cat: "otros", date: todayStr(), note: "", src: "manual" }]) };
 $("#mic").onclick = () => { $("#micHint").hidden = false; $("#txt").focus() };
+/* ---------- receipt photos: one or several parts, joined into one picture ---------- */
+let shots = [];
+const drawShots = () => {
+  $("#shots").hidden = !shots.length;
+  $("#shotRow").innerHTML = shots.map((u, i) => `<figure class="shot"><img src="${esc(u)}" alt="Part ${i + 1}"><figcaption>Part ${i + 1}</figcaption><button type="button" class="shotX" data-i="${i}" aria-label="Remove part ${i + 1}">×</button></figure>`).join("");
+  $("#shotReadL").textContent = shots.length > 1 ? `Read receipt (${shots.length} parts)` : "Read receipt";
+};
+async function addShots(files) {
+  for (const f of files) { try { shots.push(await shrink(f, 1800, .85)) } catch { status("Couldn't open that photo.") } }
+  drawShots(); if (shots.length) { status(""); $("#shots").scrollIntoView({ block: "nearest", behavior: "smooth" }) }
+}
 $("#cam").onclick = () => $("#file").click();
-$("#file").onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  status("Nom nom… reading your receipt."); let url = null;
-  try { url = await shrink(f) } catch { status("Couldn't open that photo."); return }
-  let items = []; let extra = {};
-  try { status("Nom nom… reading your receipt 0%"); const r = await parseReceipt(url, p => status(`Nom nom… reading your receipt ${Math.round(p * 100)}%`)); items = r.items; extra = r } catch (err) { console.warn(err) }
-  if (!items.length) { status("I couldn't find the total. Type it below; the photo is saved anyway."); items = [{ kind: "g", amount: "", merchant: extra.merchant || "", cat: "otros", date: extra.date || todayStr(), note: "" }] } else status("Check the total before saving.");
+$("#shotAdd").onclick = () => $("#file").click();
+$("#shotGal").onclick = () => $("#fileGal").click();
+$("#shotCancel").onclick = () => { shots = []; drawShots(); status("") };
+$("#shotRow").addEventListener("click", e => { const b = e.target.closest(".shotX"); if (b) { shots.splice(+b.dataset.i, 1); drawShots() } });
+$("#file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addShots(f) };
+$("#fileGal").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addShots(f) };
+// Join the parts top to bottom into one image (what gets saved with the expense).
+async function stitch(urls) {
+  const imgs = await Promise.all(urls.map(u => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = u })));
+  let W = Math.min(1000, Math.max(...imgs.map(i => i.width))), H = imgs.reduce((h, i) => h + Math.round(i.height * W / i.width), 0);
+  const MAXH = 9000; if (H > MAXH) { W = Math.round(W * MAXH / H); H = imgs.reduce((h, i) => h + Math.round(i.height * W / i.width), 0) }
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  let y = 0; for (const i of imgs) { const h = Math.round(i.height * W / i.width); g.drawImage(i, 0, y, W, h); y += h }
+  for (let q = .8; q >= .4; q -= .1) { const u = c.toDataURL("image/jpeg", q); if (u.length < 900000) return u }
+  const s = document.createElement("canvas"); s.width = Math.round(W * .7); s.height = Math.round(H * .7); s.getContext("2d").drawImage(c, 0, 0, s.width, s.height); return s.toDataURL("image/jpeg", .6);
+}
+// Drop lines repeated at the top of a part because the photos overlap.
+function joinTexts(texts) {
+  const norm = l => l.toLowerCase().replace(/[^a-z0-9.]/g, "");
+  let out = [];
+  for (const t of texts) {
+    let lines = t.split(/\n/).filter(l => l.trim());
+    if (out.length) { const tail = new Set(out.slice(-25).map(norm).filter(x => x.length > 3)); let k = 0; while (k < Math.min(lines.length, 25) && (tail.has(norm(lines[k])) || norm(lines[k]).length <= 3)) k++; lines = lines.slice(k) }
+    out = out.concat(lines);
+  }
+  return out.join("\n");
+}
+$("#shotRead").onclick = async () => {
+  if (!shots.length) return; const parts = shots.slice(), n = parts.length;
+  $("#shotRead").disabled = true; let texts = [], url = null;
+  try {
+    for (let i = 0; i < n; i++) texts.push(await ocr(parts[i], p => status(`Nom nom… reading ${n > 1 ? `part ${i + 1} of ${n}` : "your receipt"} ${Math.round(p * 100)}%`)));
+  } catch (err) { console.warn(err) }
+  try { url = n > 1 ? await stitch(parts) : parts[0] } catch { url = parts[0] }
+  let r = { items: [] }; try { r = receiptItems(joinTexts(texts)) } catch (err) { console.warn(err) }
+  shots = []; drawShots(); $("#shotRead").disabled = false;
+  let items = r.items;
+  if (!items.length) { status(`I couldn't find the total. Type it below; the ${n > 1 ? "joined photo is" : "photo is"} saved anyway.`); items = [{ kind: "g", amount: "", merchant: r.merchant || "", cat: r.cat || "otros", date: r.date || todayStr(), note: "" }] }
+  else status(`Check the total${items.length > 1 ? "s" : ""} and category before saving.${n > 1 ? ` ${n} photos joined into one.` : ""}`);
   showReview(items.map(i => ({ ...i, src: "foto" })), url);
 };
 

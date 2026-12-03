@@ -320,3 +320,23 @@ nav{margin-top:0}
 .syncchip[hidden]{display:none}
 .gstate{margin-top:6px;color:#c9d1de}
 #gCard .bigbtn{flex:1}
+
+/* multi-photo receipts */
+.shots{margin-top:14px;padding:14px;border-radius:18px;background:var(--sand);border:1px solid var(--line)}
+.shots[hidden]{display:none}
+.shotsHelp{margin:0 0 10px;color:#c9d1de;font-size:14px}
+.shotRow{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}
+.shot{position:relative;margin:0;flex:none;width:92px}
+.shot img{width:92px;height:120px;object-fit:cover;border-radius:12px;display:block;border:1px solid var(--line)}
+.shot figcaption{font-size:12px;color:var(--soft);text-align:center;margin-top:4px;font-weight:700}
+.shotX{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;border:2px solid var(--card);background:#e5484d;color:#fff;font:800 16px/1 Nunito,sans-serif;cursor:pointer}
+.shotBtns{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.shotBtns .btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px}
+.shotBtns .i{width:20px;height:20px}
+.shotLinks{display:flex;justify-content:space-between;margin-top:6px}
+
+.shotBtns button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:10px 14px;border-radius:14px;font:800 16px/1.2 Nunito,system-ui,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
+.shotBtns button.main{background:linear-gradient(135deg,#4da3ff,#4cf0a6);color:#06203f;border:0}
+.shotBtns button:disabled{opacity:.6}
+.shotBtns .i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.shotBtns{flex-direction:column}.shotBtns button{width:100%}

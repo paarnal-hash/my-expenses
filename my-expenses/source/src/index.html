@@ -58,6 +58,17 @@
       <button class="b-go" id="go" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>Done</button>
     </div>
     <input type="file" id="file" accept="image/*" capture="environment" hidden>
+    <input type="file" id="fileGal" accept="image/*" multiple hidden>
+    <div class="shots" id="shots" hidden>
+      <p class="shotsHelp">Long receipt? Take one photo per part, top to bottom, with a little overlap. Spendo joins them into one picture.</p>
+      <div class="shotRow" id="shotRow"></div>
+      <div class="shotBtns">
+        
+        <button class="btn main" type="button" id="shotRead"><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg><span id="shotReadL">Read receipt</span></button>
+        <button class="btn" type="button" id="shotAdd"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Add next part</button>
+      </div>
+      <div class="shotLinks"><button class="linkbtn" type="button" id="shotGal">Pick photos from gallery</button><button class="linkbtn" type="button" id="shotCancel">Cancel</button></div>
+    </div>
     <button class="linkbtn" id="manual" type="button">or enter it by hand</button>
     <p class="hintbox" id="micHint" hidden>Tap the <b>microphone on your keyboard</b> and say, for example, "Spent 50 dollars at Whole Foods". Then tap <b>Done</b>.</p>
     <div class="status" id="status"></div>
