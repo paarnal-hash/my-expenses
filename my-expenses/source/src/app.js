@@ -403,6 +403,7 @@ async function addShots(files) {
 $("#cam").onclick = () => $("#file").click();
 $("#shotAdd").onclick = () => $("#file").click();
 $("#shotGal").onclick = () => $("#fileGal").click();
+$("#pickPhotos").onclick = () => $("#fileGal").click();
 $("#shotCancel").onclick = () => { shots = []; drawShots(); status("") };
 $("#shotRow").addEventListener("click", e => { const b = e.target.closest(".shotX"); if (b) { shots.splice(+b.dataset.i, 1); drawShots() } });
 $("#file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addShots(f) };
