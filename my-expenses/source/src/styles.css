@@ -345,3 +345,10 @@ nav{margin-top:0}
 .savebar .btn{flex:1;min-height:50px;font-size:17px}
 @media (max-width:899px){.savebar{bottom:calc(var(--barH) + env(safe-area-inset-bottom) + 14px)}}
 #review{scroll-margin-top:12px}
+
+.rlines{margin:12px 0;padding:10px 14px;border-radius:14px;background:var(--sand)}
+.rlines summary{font-weight:800;cursor:pointer}
+.rlines ul{list-style:none;margin:8px 0 0;padding:0;max-height:260px;overflow:auto}
+.rlines li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+.rlines li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.warnline{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#ffc75f22;color:#ffd98a;font-size:14px}.okline{margin:8px 0 0;color:#9ff5cf;font-size:14px;font-weight:700}

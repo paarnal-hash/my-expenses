@@ -13,6 +13,7 @@ async function getWorker(onProgress) {
 }
 export async function ocr(dataUrl, onProgress) {
   const w = await getWorker(onProgress);
+  await w.setParameters({ tessedit_pageseg_mode: "6" });
   const r = await w.recognize(dataUrl);
   return r.data.text || "";
 }
@@ -49,5 +50,14 @@ export function parseReceiptText(text, today) {
   for (const l of lines) { if (WINE.test(l) && !/total|tax/i.test(l)) { const a = amtOf(l); if (a && a > 0) wine += a } }
   if (wine && subtotal && total) wine = wine * total / subtotal;
   if (total && wine >= total - 0.01) wine = total;
-  return { merchant, date, total: total ? Math.round(total * 100) / 100 : null, wine: wine ? Math.round(wine * 100) / 100 : 0 };
+  // line items: "DESCRIPTION ..... 12.34"
+  const SKIP = /total|sub\s*tot|\btax|change|cash|visa|master|amex|discover|debit|credit|balance|card|tender|due|saving|you saved|points|auth|approv|\bref\b|account|acct|payment|tip|gratuity/i;
+  const items = [];
+  for (const l of lines) {
+    const x = l.match(AMT); if (!x) continue; const price = num(x[1]); if (!(price > 0) || price > 5000 || SKIP.test(l)) continue;
+    let name = l.slice(0, x.index).replace(/[^\p{L}\p{N}&%'/ .-]/gu, " ").replace(/\s{2,}/g, " ").replace(/^[\d\s.-]+(?=\p{L})/u, "").trim();
+    if ((name.match(/\p{L}/gu) || []).length < 2) continue;
+    items.push({ name: name.slice(0, 40), price: Math.round(price * 100) / 100 });
+  }
+  return { merchant, date, subtotal, total: total ? Math.round(total * 100) / 100 : null, wine: wine ? Math.round(wine * 100) / 100 : 0, items };
 }

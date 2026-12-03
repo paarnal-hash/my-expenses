@@ -1,6 +1,7 @@
 // Spendosaurus — main app
 import { store } from "./store.js";
 import { ocr, parseReceiptText } from "./receipt.js";
+import { prepForOcr } from "./ocrprep.js";
 import { sfDefault, sfRows } from "./simplifi.js";
 import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
 import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect } from "./gdrive.js";
@@ -288,13 +289,15 @@ function receiptItems(text) {
   let g = csvGuess({ desc: r.merchant || "", cents: -1 }, true, learned).slice(2);
   if (g === "otros") { const g2 = csvGuess({ desc: text.split(/\n/).slice(0, 8).join(" "), cents: -1 }, true, {}).slice(2); if (g2 !== "otros") g = g2 }
   if (g === "vino") g = "super";
-  if (!r.total) return { items: [], merchant: r.merchant, date: r.date, cat: g };
-  const acc = allAccounts().filter(a => !accInfo(a).closed).find(a => { const d = (a.match(/\b(\d{4})\b/) || [])[1]; return d && new RegExp(`(?<![\\d.,])${d}(?![\\d.,])`).test(text) }) || "";
-  const base = { kind: "g", merchant: r.merchant, date: r.date, note: "", ...(acc ? { account: acc } : {}) };
+  const lines = r.items || [], note = lines.length ? `${lines.length} items: ` + lines.map(x => `${x.name} ${x.price.toFixed(2)}`).join("; ") : "";
+  if (!r.total) return { items: [], merchant: r.merchant, date: r.date, cat: g, lines };
+  let acc = allAccounts().filter(a => !accInfo(a).closed).find(a => { const d = (a.match(/\b(\d{4})\b/) || [])[1]; return d && new RegExp(`(?<![\\d.,])${d}(?![\\d.,])`).test(text) }) || "";
+  if (!acc) { const l4 = (text.match(/(?:[x*#]{3,}|ending\s+(?:in\s+)?)\s*[a-z]*\s*(\d{4})\b/i) || [])[1]; if (l4) { acc = guessAcc(l4, ""); if (acc && accInfo(acc).closed) acc = "" } }
+  const base = { kind: "g", merchant: r.merchant, date: r.date, note: note.slice(0, 600), ...(acc ? { account: acc } : {}) };
   const items = [];
-  if (r.wine && r.wine < r.total - 0.01) { items.push({ ...base, amount: +(r.total - r.wine).toFixed(2), cat: g === "otros" ? "super" : g }); items.push({ ...base, amount: r.wine, cat: "vino", note: "wine/spirits on receipt" }) }
+  if (r.wine && r.wine < r.total - 0.01) { items.push({ ...base, amount: +(r.total - r.wine).toFixed(2), cat: g === "otros" ? "super" : g }); items.push({ ...base, amount: r.wine, cat: "vino", note: "wine/spirits: " + lines.filter(x => /wine|vino|pinot|cab|merlot|chard|sauv|malbec|prosecco|champagne|ros|riesling|beer|ipa|vodka|tequila|gin|rum|whisk|bourbon/i.test(x.name)).map(x => `${x.name} ${x.price.toFixed(2)}`).join("; ") }) }
   else items.push({ ...base, amount: r.total, cat: r.wine ? "vino" : g });
-  return { items };
+  return { items, lines, sub: r.subtotal };
 }
 
 /* ---------- review & save ---------- */
@@ -303,6 +306,7 @@ function drawReview() {
   if (!pending.length) { $("#review").innerHTML = ""; return }
   $("#review").innerHTML = `<p style="margin:16px 0 0;font-weight:800">Does this look right? You can change anything.</p>` +
     (pendingReceipt ? `<img class="thumb" style="margin-top:10px" src="${esc(pendingReceipt)}" alt="Receipt">` : "") +
+    (pendingReceipt && receiptLines.length ? `<details class="rlines" open><summary>${receiptLines.length} items read from the receipt · ${money(Math.round(receiptLines.reduce((a, x) => a + x.price, 0) * 100))}</summary><ul>${receiptLines.map(x => `<li><span>${esc(x.name)}</span><b>${x.price.toFixed(2)}</b></li>`).join("")}</ul>${(() => { const t = receiptLines.reduce((a, x) => a + x.price, 0); return receiptSub && Math.abs(t - receiptSub) > .02 ? `<p class="warnline">These add up to ${money(Math.round(t * 100))}, but the receipt's subtotal is ${money(Math.round(receiptSub * 100))}. A price was probably misread; the total above comes from the receipt's TOTAL line.</p>` : receiptSub ? `<p class="okline">✓ Items match the receipt's subtotal.</p>` : "" })()}<p class="muted small">The items are saved in the note.</p></details>` : "") +
     pending.map((p, i) => `<div class="item" data-i="${i}"><label class="full">Type<span class="seg" data-kind="${i}"><button type="button" data-v="g" class="${p.kind === "g" ? "on" : ""}">I spent</button><button type="button" data-v="i" class="${p.kind === "i" ? "on" : ""}">Came in</button></span></label>
  <label>Amount ($)<input type="number" inputmode="decimal" step="0.01" min="0" data-f="amount" value="${esc(p.amount)}"></label>
  <label>Category<select data-f="cat">${catOptions(p.kind, p.cat)}</select></label><label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
@@ -315,7 +319,7 @@ $("#review").addEventListener("click", async e => {
   const sg = e.target.closest("[data-kind]");
   if (sg && e.target.dataset.v) { const p = pending[+sg.dataset.kind]; if (p.kind !== e.target.dataset.v) { p.kind = e.target.dataset.v; p.cat = "otros" } drawReview(); return }
   if (e.target.dataset.rm) { pending.splice(+e.target.dataset.rm, 1); drawReview() }
-  if (e.target.id === "cancel") { pending = []; pendingReceipt = null; drawReview(); status("") }
+  if (e.target.id === "cancel") { pending = []; pendingReceipt = null; receiptLines = []; drawReview(); status("") }
   if (e.target.id === "saveAll") {
     const ok = pending.filter(p => p.amount > 0); if (!ok.length) { status("Enter the amount."); return }
     e.target.disabled = true; let receiptId = null;
@@ -323,7 +327,7 @@ $("#review").addEventListener("click", async e => {
     let n = 0;
     for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto" }); n++ }
     const la = ok[ok.length - 1].account || ""; if (la !== lastAcc) { lastAcc = la; store.setMeta("lastAcc", la).catch(() => { }) }
-    pending = []; pendingReceipt = null; drawReview(); $("#txt").value = ""; status(n > 1 ? `Rawr! Saved ${n} entries.` : "Rawr! Saved."); gulp(); setTimeout(() => status(""), 3500);
+    pending = []; pendingReceipt = null; receiptLines = []; drawReview(); $("#txt").value = ""; status(n > 1 ? `Rawr! Saved ${n} entries.` : "Rawr! Saved."); gulp(); setTimeout(() => status(""), 3500);
   }
 });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + (deviceId || "").slice(0, 4);
@@ -367,14 +371,14 @@ $("#txt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKe
 $("#manual").onclick = () => { status(""); showReview([{ kind: "g", amount: "", merchant: "", cat: "otros", date: todayStr(), note: "", src: "manual" }]) };
 $("#mic").onclick = () => { $("#micHint").hidden = false; $("#txt").focus() };
 /* ---------- receipt photos: one or several parts, joined into one picture ---------- */
-let shots = [];
+let shots = [], receiptLines = [], receiptSub = 0;
 const drawShots = () => {
   $("#shots").hidden = !shots.length;
-  $("#shotRow").innerHTML = shots.map((u, i) => `<figure class="shot"><img src="${esc(u)}" alt="Part ${i + 1}"><figcaption>Part ${i + 1}</figcaption><button type="button" class="shotX" data-i="${i}" aria-label="Remove part ${i + 1}">×</button></figure>`).join("");
+  $("#shotRow").innerHTML = shots.map((u, i) => `<figure class="shot"><img src="${esc(u.view)}" alt="Part ${i + 1}"><figcaption>Part ${i + 1}</figcaption><button type="button" class="shotX" data-i="${i}" aria-label="Remove part ${i + 1}">×</button></figure>`).join("");
   $("#shotReadL").textContent = shots.length > 1 ? `Read receipt (${shots.length} parts)` : "Read receipt";
 };
 async function addShots(files) {
-  for (const f of files) { try { shots.push(await shrink(f, 1800, .85)) } catch { status("Couldn't open that photo.") } }
+  for (const f of files) { try { status("Getting the photo ready…"); shots.push({ view: await shrink(f, 1800, .85), ocr: await prepForOcr(f).catch(() => null) }) } catch { status("Couldn't open that photo.") } }
   drawShots(); if (shots.length) { status(""); $("#shots").scrollIntoView({ block: "nearest", behavior: "smooth" }) }
 }
 $("#cam").onclick = () => $("#file").click();
@@ -409,10 +413,16 @@ $("#shotRead").onclick = async () => {
   if (!shots.length) return; const parts = shots.slice(), n = parts.length;
   $("#shotRead").disabled = true; let texts = [], url = null;
   try {
-    for (let i = 0; i < n; i++) texts.push(await ocr(parts[i], p => status(`Nom nom… reading ${n > 1 ? `part ${i + 1} of ${n}` : "your receipt"} ${Math.round(p * 100)}%`)));
+    const lbl = i => n > 1 ? `part ${i + 1} of ${n}` : "your receipt";
+    for (let i = 0; i < n; i++) texts.push(await ocr(parts[i].ocr || parts[i].view, p => status(`Nom nom… reading ${lbl(i)} ${Math.round(p * 100)}%`)));
+    // If the items don't add up to the subtotal (or no total was found), read the plain photos too and keep the better reading.
+    const score = ts => { const r = parseReceiptText(joinTexts(ts), todayStr()), sum = (r.items || []).reduce((a, x) => a + x.price, 0), ref = r.subtotal || r.total; return !r.total ? 1e6 : Math.abs(sum - ref) - (r.date !== todayStr() ? .01 : 0) };
+    const s1 = score(texts);
+    if (s1 > .05 && parts.some(p => p.ocr)) { const t2 = []; for (let i = 0; i < n; i++) t2.push(await ocr(parts[i].view, p => status(`Double-checking ${lbl(i)} ${Math.round(p * 100)}%`))); if (score(t2) < s1) texts = t2 }
   } catch (err) { console.warn(err) }
-  try { url = n > 1 ? await stitch(parts) : parts[0] } catch { url = parts[0] }
+  try { url = n > 1 ? await stitch(parts.map(p => p.view)) : parts[0].view } catch { url = parts[0].view }
   let r = { items: [] }; try { r = receiptItems(joinTexts(texts)) } catch (err) { console.warn(err) }
+  receiptLines = r.lines || []; receiptSub = r.sub || 0;
   shots = []; drawShots(); $("#shotRead").disabled = false;
   let items = r.items;
   if (!items.length) { status(`I couldn't find the total. Type it below; the ${n > 1 ? "joined photo is" : "photo is"} saved anyway.`); items = [{ kind: "g", amount: "", merchant: r.merchant || "", cat: r.cat || "otros", date: r.date || todayStr(), note: "" }] }
