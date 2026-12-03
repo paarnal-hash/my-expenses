@@ -63,6 +63,8 @@ async function runSync() {
     if (p && p.app === "misgastos" && Array.isArray(p.items)) await H.merge(p);
     remoteTime = f.modifiedTime; st.fileId = f.id;
   }
+  // 1a. CSVs uploaded in the app while offline → copy to the folder
+  try { const n = await flushOutbox(); if (n.length) H.onCsv?.({ copied: n }) } catch (e) { if (e.code === 401) throw e }
   // 1b. new bank CSVs in the "Banking CSV Files" folder → import them
   try { await watchCsv() } catch (e) { if (e.code === 401) throw e; console.warn("csv folder", e) }
   // 2. upload the merged result (unless Drive changed meanwhile — then start over)
@@ -97,6 +99,32 @@ async function watchCsv() {
   }
   await H.setMeta("csvSeen", seen);
   if (done.length) H.onCsv?.({ done });
+}
+// A CSV chosen inside the app is also saved in the Banking CSV Files folder (same name gets the date and time added).
+async function uploadCsv(name, text) {
+  const q = encodeURIComponent(`'${CSV_FOLDER}' in parents and trashed=false`);
+  const r = await (await api(`${API}/files?q=${q}&fields=files(name)&pageSize=1000`)).json();
+  const names = new Set((r.files || []).map(f => f.name.toLowerCase()));
+  let out = name.replace(/[\\/:*?"<>|]/g, "_");
+  if (names.has(out.toLowerCase())) { const d = new Date(), p = n => String(n).padStart(2, "0"), stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`, dot = out.lastIndexOf("."); out = dot > 0 ? `${out.slice(0, dot)} ${stamp}${out.slice(dot)}` : `${out} ${stamp}` }
+  const b = "spendo" + Math.random().toString(36).slice(2);
+  const mp = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: out, parents: [CSV_FOLDER], mimeType: "text/csv" })}\r\n--${b}\r\nContent-Type: text/csv\r\n\r\n${text}\r\n--${b}--`;
+  const f = await (await api(`${UP}/files?uploadType=multipart&fields=id,name,modifiedTime`, { method: "POST", headers: { "Content-Type": "multipart/related; boundary=" + b }, body: mp })).json();
+  const seen = (await H.getMeta("csvSeen")) || {}; seen[f.id] = f.modifiedTime; await H.setMeta("csvSeen", seen);   // already imported in the app
+  return f.name;
+}
+async function flushOutbox() {
+  const box = (await H.getMeta("csvOutbox")) || []; if (!box.length) return [];
+  const done = [], left = [];
+  for (const x of box) { try { done.push(await uploadCsv(x.name, x.text)) } catch (e) { if (e.code === 401) { left.push(x); break } left.push(x) } }
+  await H.setMeta("csvOutbox", left.concat(box.slice(done.length + left.length))); return done;
+}
+// From the app's "upload a CSV": save it to Drive now, or as soon as Drive is reachable.
+export async function keepCsvInDrive(name, text) {
+  const box = (await H.getMeta("csvOutbox")) || []; box.push({ name, text: text.slice(0, 3e6) }); await H.setMeta("csvOutbox", box);
+  if (!st.on) return { queued: true, off: true };
+  if (!tokenOk() || !navigator.onLine) { schedule(); return { queued: true } }
+  try { const names = await flushOutbox(); return { saved: names } } catch { return { queued: true } }
 }
 // Bring in a file that was waiting for its account.
 export async function importPendingCsv(id, name, acc) {

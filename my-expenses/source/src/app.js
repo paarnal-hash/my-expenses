@@ -6,7 +6,7 @@ import { readPdf } from "./pdfreceipt.js";
 import { photosReady, photosSignIn, pickFromPhotos, preloadPhotos } from "./gphotos.js";
 import { sfDefault, sfRows } from "./simplifi.js";
 import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
-import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect, importPendingCsv } from "./gdrive.js";
+import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect, importPendingCsv, keepCsvInDrive } from "./gdrive.js";
 // Any change saved on this device is also sent to Google Drive (when Drive sync is on).
 for (const k of ["putItem", "putItems"]) { const f = store[k]; store[k] = async (...a) => { const r = await f(...a); syncChanged(); return r } }
 { const f = store.setMeta; store.setMeta = async (k, v) => { const r = await f(k, v); if (["settings", "budget", "balances", "invest", "ledger"].includes(k)) syncChanged(); return r } }
@@ -632,9 +632,12 @@ let sfData = [], sfOver = {};
 const hasCat = r => r.cat && r.cat !== "NA" && r.cat !== "Uncategorized";
 const sfCatOf = r => { const d = sfDefault(r.cat, r.payee, r.excl); return hasCat(r) && d && (r.cat in sfOver) ? sfOver[r.cat] : d };
 $("#impPick").onclick = () => $("#impFile").click();
+$("#accUpload").onclick = () => { location.hash = "#settings"; setTimeout(() => { $("#impPick").scrollIntoView({ block: "center" }); $("#impFile").click() }, 50) };
 $("#impFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   const text = await f.text(); const head = text.slice(0, 400).toLowerCase();
+  // keep a copy in Drive › Spendosaurus App › Banking CSV Files
+  keepCsvInDrive(f.name, text).then(r => { const m = r.saved?.length ? `Saved a copy in Google Drive as "${r.saved[r.saved.length - 1]}".` : r.off ? "" : "A copy will be saved in Google Drive on the next sync."; if (m) { $("#impNote").textContent = m; $("#impNote").hidden = false } }).catch(() => { });
   if (/payee/.test(head) && /category/.test(head) && /exclusion|reviewed/.test(head)) { try { sfData = sfRows(text); sfOver = {}; csvState = null; drawImport(); return } catch { } }
   try { const r = readBankCSV(text, f.name); csvState = { ...r, name: f.name, acc: guessAcc(f.name, r.fmt), from: `${new Date().getFullYear()}-01-01`, over: {} }; drawCsv() }
   catch { $("#impStatus").textContent = "I couldn't read that file. Download it from your bank as CSV (not PDF or Excel) and try again."; $("#impStatus").classList.add("show"); $("#impOut").innerHTML = "" }
@@ -1162,7 +1165,7 @@ $("#csvNote").addEventListener("change", async e => {
 });
 store.getMeta("csvPendV").then(v => { if ((v || 0) < 3) { store.setMeta("csvSeen", {}); store.setMeta("csvPendV", 3) } });
 paintCsvNote();
-initSync({ importCsv: importCsvFromDrive, onCsv: m => { csvMsg = m.needAccess ? { needAccess: true } : { done: m.done }; paintCsvNote() }, getMeta: k => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v), build: () => buildExport(false), merge: async p => { await mergeIn(p); ensureCats() }, onStatus: s => { gs = s; paintSync() } });
+initSync({ importCsv: importCsvFromDrive, onCsv: m => { if (m.copied) { toast(`Saved ${m.copied.length} CSV file${m.copied.length > 1 ? "s" : ""} in Google Drive.`); return } csvMsg = m.needAccess ? { needAccess: true } : { done: m.done }; paintCsvNote() }, getMeta: k => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v), build: () => buildExport(false), merge: async p => { await mergeIn(p); ensureCats() }, onStatus: s => { gs = s; paintSync() } });
 
 /* ---------- startup ---------- */
 function showApp(on) { document.querySelectorAll("#app > section").forEach(x => x.style.display = on ? "" : "none"); $("#hello").hidden = on }

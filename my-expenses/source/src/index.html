@@ -180,6 +180,7 @@
 </section>
 
 <section id="v-accounts" hidden>
+  <div class="row" style="margin:0 0 12px"><button class="btn" id="accUpload" type="button">⬆ Upload a bank CSV file</button></div>
   <div class="card">
     <div class="row" style="margin:0 0 4px;justify-content:space-between"><h2 id="aTitle" style="margin:0">Your accounts</h2></div>
     <p class="muted" id="aSub" style="margin-top:4px"></p>
@@ -243,7 +244,9 @@
   <div class="card">
     <h2>Bring in any CSV data</h2>
     <p class="muted">Download your transactions as a CSV file from your bank or card (Fidelity, Chase, Citi, DCU, X Money, Simplifi…) and choose it here. I find what's new, skip card payments and transfers, and suggest a category for each one. Nothing is saved until you say so, and importing the same file twice never duplicates anything.</p>
-    <div class="row"><button class="btn main" id="impPick" type="button">Choose a CSV file</button><input type="file" id="impFile" hidden></div>
+    <div class="row"><button class="btn main" id="impPick" type="button">Upload a bank CSV file</button><input type="file" id="impFile" accept=".csv,text/csv,text/plain,application/vnd.ms-excel" hidden></div>
+    <p class="muted small" id="impNote" hidden></p>
+    <p class="muted small">A copy is saved in Google Drive › Spendosaurus App › <b>Banking CSV Files</b>. Files you put in that folder yourself are brought in automatically.</p>
     <div class="status" id="impStatus"></div>
     <div id="impOut"></div>
   </div>
