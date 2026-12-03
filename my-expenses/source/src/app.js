@@ -72,7 +72,7 @@ const GROUPS = [
   { id: "food", name: "Food & drink", color: "#4cf0a6", cats: ["super", "restaurantes", "vino", "hallacas-2026"] },
   { id: "car", name: "Car & transport", color: "#a78bfa", cats: ["carro"] },
   { id: "mami", name: "Mami", color: "#fb923c", cats: ["mami"] },
-  { id: "health", name: "Health & personal care", color: "#f472b6", cats: ["salud", "personal"] },
+  { id: "health", name: "Health & personal care", color: "#f472b6", cats: ["salud", "rx", "personal"] },
   { id: "shop", name: "Shopping & gifts", color: "#67e8f9", cats: ["compras", "regalos"] },
   { id: "fun", name: "Travel & fun", color: "#ffc75f", cats: ["viajes", "deporte"] },
   { id: "bills", name: "Subscriptions & insurance", color: "#a3e635", cats: ["suscripciones", "seguros"] },
@@ -292,10 +292,10 @@ function localParse(t) {
     const kind = /me pagaron|nos dio|me dio|nos dieron|recib[ií]|sueldo|salario|bono|ingreso|me entr[óo]|nos entr[óo]|dep[óo]sito|cobr[ée]|gave (us|me)|paid (us|me)|got paid|received|paycheck|salary|bonus|income|deposit|came in|refund/.test(low) ? "ingreso" : "gasto"; const k = kind === "ingreso" ? "i" : "g";
     const has = h => { h = h.trim().toLowerCase(); return h.length > 1 && new RegExp("(^|[^\\p{L}])" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^\\p{L}])", "u").test(low) };
     // Category you name ("for bedding", "category groceries", "para hallacas") wins; then a detail you've used before; then the usual hints.
-    const said = typedCat(low, k), hinted = cats[k].find(c => [c.name, ...(c.hint || "").split(",")].some(has));
+    const said = typedCat(low, k), hinted = cats[k].map(c => ({ c, L: Math.max(0, ...[c.name, ...(c.hint || "").split(",")].filter(has).map(h => h.trim().length)) })).filter(x => x.L).sort((a, b) => b.L - a.L)[0]?.c;
     const c = said?.cat ? catOf(k, said.cat) : hinted;
     let merchant = ((p.match(/\b(?:en|at|from)\s+(.+?)(?:\s+(?:ayer|hoy|antier|anteayer|yesterday|today|the day before yesterday))?$/i) || [])[1] || "");
-    merchant = merchant.replace(/\s+(?:for|on|in|category|cat\.?|para|categor[ií]a|como|de)\s+.*$/i, "").replace(/\s+(?:ayer|hoy|yesterday|today)$/i, "").trim();
+    merchant = merchant.replace(/\s+(?:for|on|in|en|category|cat\.?|para|categor[ií]a|como|de)\s+.*$/i, "").replace(/\s+(?:ayer|hoy|yesterday|today)$/i, "").trim();
     if (c && merchant) { const words = [said?.sub, c.name, c.name.split(/[ &,]/)[0]].filter(w => w && w.length > 3).map(w => w.toLowerCase()); for (const w of words) { const i = merchant.toLowerCase().lastIndexOf(" " + w); if (i > 0 && i + w.length + 1 >= merchant.length - 1) { merchant = merchant.slice(0, i).trim(); break } } }
     if (!merchant && kind === "ingreso" && c) merchant = c.name;
     let cat = c ? c.id : "otros";
@@ -658,7 +658,7 @@ function csvGuess(row, isCard, learned) {
     return "i:otros";
   }
   const k = mkey(row.desc); if (learned[k]) return "g:" + learned[k];
-  const BUILTIN = [[/shell|speedway|mobil|sunoco|exxon|citgo|gulf|chevron|\bbp\b|marathon|costco gas|fuel|e-?z ?pass|fast ?lane|parking|uber|lyft/, "carro"], [/cvs|walgreens|rite aid|pharmacy|cost plus drug|optum|doctor|medical|clinic|dental/, "salud"], [/whole ?f|trader joe|market basket|wegmans|hannaford|stop ?& ?shop|star market|aldi|publix|costco whse|wilson farm/, "super"], [/netflix|spotify|hulu|disney|youtube|google one|icloud|apple\.com|prime video|openai|claude|chatgpt/, "suscripciones"], [/restaurant|cafe|coffee|starbucks|dunkin|pizza|grill|bar\b|kitchen|taqueria|sushi|burger|eataly/, "restaurantes"], [/total wine|liquor|wine|spirits/, "vino"], [/eversource|national grid|ngrid|water|conservice/, "servicios"], [/verizon|comcast|xfinity|at&t|t-mobile/, "internet"], [/udemy|coursera|course|school|tuition/, "educacion"]];
+  const BUILTIN = [[/cost plus drug|prescription|\brx\b|pharmacy rx/, "rx"], [/shell|speedway|mobil|sunoco|exxon|citgo|gulf|chevron|\bbp\b|marathon|costco gas|fuel|e-?z ?pass|fast ?lane|parking|uber|lyft/, "carro"], [/cvs|walgreens|rite aid|pharmacy|cost plus drug|optum|doctor|medical|clinic|dental/, "salud"], [/whole ?f|trader joe|market basket|wegmans|hannaford|stop ?& ?shop|star market|aldi|publix|costco whse|wilson farm/, "super"], [/netflix|spotify|hulu|disney|youtube|google one|icloud|apple\.com|prime video|openai|claude|chatgpt/, "suscripciones"], [/restaurant|cafe|coffee|starbucks|dunkin|pizza|grill|bar\b|kitchen|taqueria|sushi|burger|eataly/, "restaurantes"], [/total wine|liquor|wine|spirits/, "vino"], [/eversource|national grid|ngrid|water|conservice/, "servicios"], [/verizon|comcast|xfinity|at&t|t-mobile/, "internet"], [/udemy|coursera|course|school|tuition/, "educacion"]];
   for (const [re, c] of BUILTIN) if (re.test(d) && cats.g.some(x => x.id === c)) return "g:" + c;
   const c = cats.g.find(c => c.id !== "otros" && [c.name, ...(c.hint || "").split(",")].some(h => { h = h.trim().toLowerCase(); return h.length > 2 && new RegExp("\\b" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(d) }));
   return "g:" + (c ? c.id : "otros");
@@ -988,10 +988,10 @@ $("#recvFile").onchange = async e => {
 };
 const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#8c8c7a";
 // Categories added for the family after launch: each is added once on every device, and stays deleted if someone deletes it.
-const CAT_ADDS = [{ k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }];
+const CAT_ADDS = [{ k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }, { k: "g", id: "rx", name: "Prescribed Medications", hint: "prescription, prescriptions, prescribed, rx, medication, medications, medicine, medicines, medicamentos, receta, cost plus drug", color: "#f472b6" }];
 const CAT_RENAME = { vivienda: ["Housing (rent, mortgage, HOA)", "Rent & housing"], servicios: ["Utilities (power, water, gas)", "Utilities"] };
 async function renameCats() { const done = (await store.getMeta("catRen")) || 0; if (done >= 1) return; let ch = false; for (const [id, [from, to]] of Object.entries(CAT_RENAME)) { const c = cats.g.find(c => c.id === id); if (c && c.name === from && from !== to) { c.name = to; ch = true } } await store.setMeta("catRen", 1); if (ch) saveCats(true) }
-async function addNewCats() { const done = (await store.getMeta("catAdded")) || []; let add = false; for (const c of CAT_ADDS) { if (done.includes(c.id)) continue; done.push(c.id); if (cats[c.k].some(x => x.id === c.id)) continue; const i = cats[c.k].findIndex(x => x.id === "otros"); cats[c.k].splice(i < 0 ? cats[c.k].length : i, 0, { id: c.id, name: c.name, hint: c.hint, color: "#fb923c" }); add = true } await store.setMeta("catAdded", done); if (add) saveCats(true) }
+async function addNewCats() { const done = (await store.getMeta("catAdded")) || []; let add = false; for (const c of CAT_ADDS) { if (done.includes(c.id)) continue; done.push(c.id); if (cats[c.k].some(x => x.id === c.id)) continue; const i = cats[c.k].findIndex(x => x.id === "otros"); cats[c.k].splice(i < 0 ? cats[c.k].length : i, 0, { id: c.id, name: c.name, hint: c.hint, color: c.color || "#fb923c" }); add = true } await store.setMeta("catAdded", done); if (add) saveCats(true) }
 function ensureCats() { let add = false; for (const k of ["g", "i"]) { const have = new Set(cats[k].map(c => c.id)); const used = new Set([...allItems.values()].filter(x => x.kind === k && !x.deleted).map(x => x.cat)); const miss = DEF[k].filter(c => !have.has(c.id) && used.has(c.id)); if (miss.length) { add = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } } if (add) saveCats(true) }
 async function mergeIn(p) {
   let added = 0, updated = 0, removed = 0, photos = 0; const changed = [];
