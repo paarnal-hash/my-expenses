@@ -48,7 +48,7 @@ export function readBankCSV(text, fileName = "") {
   if (iD < 0 || (iAmt < 0 && iDeb < 0)) throw new Error("columns");
   const useAct = iAct >= 0 && (iDesc < 0 || rows.filter(r => /^no description$|^$/i.test(clean(r[iDesc]))).length > rows.length / 2);
   const fmt = /chase/i.test(fileName) || H.includes("post date") && H.includes("memo") ? "Chase card" : H.includes("member name") || /citi/i.test(fileName) ? "Citi card" : H.includes("run date") || /fidelity/i.test(fileName) ? "Fidelity" : H.includes("current balance") || /dcu/i.test(fileName) ? "DCU" : /xmoney|x money/i.test(fileName) || H.includes("transaction id") && H.includes("category") ? "X Money" : "bank or card";
-  const out = [], seen = {};
+  const out = [], seen = {}, balRows = [];
   for (const r of rows) {
     const date = toDate(r[iD] || ""); if (!date) continue;
     let v = null; if (iAmt >= 0 && clean(r[iAmt])) v = toNum(r[iAmt]); else if (iDeb >= 0 || iCred >= 0) { const d = iDeb >= 0 ? toNum(r[iDeb]) : null, c = iCred >= 0 ? toNum(r[iCred]) : null; v = d ? -Math.abs(d) : c ? Math.abs(c) : 0 }
@@ -60,6 +60,11 @@ export function readBankCSV(text, fileName = "") {
     const dt = desc + " " + type;
     const skip = cents === 0 ? "zero" : pending ? "pending" : INVEST.test(dt) ? "investment" : CARDPAY.test(dt) || /^payment$/i.test(type) || (ISSUER.test(dt) && PAYWORD.test(dt)) || (cents > 0 && AMBIG.test(dt)) ? "card payment" : SKIP.test(dt) ? "transfer" : "";
     out.push({ date, cents, desc, type, skip, key: fnv(key) + "-" + seen[key] });
+    // running balance printed by the bank (Fidelity "Cash Balance", DCU "Balance"…)
+    const bn = !pending && bal ? toNum(bal) : null; if (bn != null && isFinite(bn)) balRows.push({ date, cents: Math.round(bn * 100), i: out.length - 1 });
   }
-  return { fmt, rows: out };
+  // newest posted balance: latest date; if the file lists newest first, the first row of that date is the latest
+  let balance = null;
+  if (balRows.length) { const newestFirst = out.length > 1 && out[0].date >= out[out.length - 1].date, top = balRows.reduce((m, r) => r.date > m ? r.date : m, ""); const same = balRows.filter(r => r.date === top); balance = newestFirst ? same[0] : same[same.length - 1] }
+  return { fmt, rows: out, balance };
 }
