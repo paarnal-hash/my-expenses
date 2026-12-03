@@ -340,3 +340,8 @@ nav{margin-top:0}
 .shotBtns button:disabled{opacity:.6}
 .shotBtns .i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .shotBtns{flex-direction:column}.shotBtns button{width:100%}
+/* keep Save / Cancel in reach while reviewing */
+.savebar{position:sticky;bottom:12px;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px;margin-top:14px;box-shadow:0 8px 28px #0009}
+.savebar .btn{flex:1;min-height:50px;font-size:17px}
+@media (max-width:899px){.savebar{bottom:calc(var(--barH) + env(safe-area-inset-bottom) + 14px)}}
+#review{scroll-margin-top:12px}

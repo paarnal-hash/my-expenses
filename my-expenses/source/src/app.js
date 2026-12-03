@@ -115,7 +115,7 @@ function subOf(e) { if (e.sub) return e.sub; if (e.cat === "mami" && e.kind === 
 const subs = cat => { const m = new Map(); for (const e of allItems.values()) if (!e.deleted && e.cat === cat) { const s = subOf(e); if (s) m.set(s.toLowerCase(), s) } return [...m.values()].sort() };
 function row(e) {
   const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i", sub = subOf(e);
-  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))} · ${MES[+m - 1]} ${+d}${e.note && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))} · ${MES[+m - 1]} ${+d}${e.note && e.note !== accName(e.account) && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
 }
 function gbars(list, label) {
   const by = {}; list.forEach(e => { const g = groupOf("g", e.cat); (by[g.id] ||= { g, t: 0, ents: [], sub: {} }); by[g.id].t += e.cents; by[g.id].ents.push(e); const sn = chipName(e, g.cats.length > 1); if (sn) by[g.id].sub[sn] = (by[g.id].sub[sn] || 0) + e.cents });
@@ -298,7 +298,7 @@ function receiptItems(text) {
 }
 
 /* ---------- review & save ---------- */
-function showReview(items, receipt) { pending = items.map(i => ({ account: lastAcc, ...i })); pendingReceipt = receipt || null; drawReview() }
+function showReview(items, receipt) { pending = items.map(i => ({ account: lastAcc, ...i })); pendingReceipt = receipt || null; drawReview(); setTimeout(() => $("#review").scrollIntoView({ behavior: "smooth", block: "start" }), 60) }
 function drawReview() {
   if (!pending.length) { $("#review").innerHTML = ""; return }
   $("#review").innerHTML = `<p style="margin:16px 0 0;font-weight:800">Does this look right? You can change anything.</p>` +
@@ -308,7 +308,7 @@ function drawReview() {
  <label>Category<select data-f="cat">${catOptions(p.kind, p.cat)}</select></label><label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
  <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label>Account<select data-f="account">${accOptions(p.account ?? lastAcc)}</select></label><label>Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
  ${pending.length > 1 ? `<button class="linkbtn full" type="button" data-rm="${i}" style="color:var(--warn);text-align:left">Remove this one</button>` : ""}</div>`).join("") +
-    `<div class="row"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
+    `<div class="row savebar"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
 }
 $("#review").addEventListener("input", e => { const it = e.target.closest(".item"); if (!it || !e.target.dataset.f) return; const p = pending[+it.dataset.i]; const f = e.target.dataset.f; p[f] = f === "amount" ? parseFloat(e.target.value) || 0 : e.target.value });
 $("#review").addEventListener("click", async e => {
