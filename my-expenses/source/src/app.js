@@ -2,6 +2,7 @@
 import { store } from "./store.js";
 import { ocr, parseReceiptText } from "./receipt.js";
 import { prepForOcr } from "./ocrprep.js";
+import { photosReady, photosSignIn, pickFromPhotos, preloadPhotos } from "./gphotos.js";
 import { sfDefault, sfRows } from "./simplifi.js";
 import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
 import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect } from "./gdrive.js";
@@ -403,7 +404,24 @@ async function addShots(files) {
 $("#cam").onclick = () => $("#file").click();
 $("#shotAdd").onclick = () => $("#file").click();
 $("#shotGal").onclick = () => $("#fileGal").click();
-$("#pickPhotos").onclick = () => $("#fileGal").click();
+preloadPhotos();
+let picking = false;
+$("#pickPhotos").onclick = async () => {
+  if (picking) return;
+  if (!navigator.onLine) { status("Google Photos needs internet."); return }
+  if (!photosReady()) {
+    status("Connecting to Google Photos…");
+    try { await photosSignIn() } catch (e) { status(e.message === "popup_closed" ? "" : "Couldn't connect to Google Photos. Try again."); return }
+    $("#pickPhotosL").textContent = "Open Google Photos"; $("#pickPhotos").classList.add("ready");
+    status("Connected. Tap \"Open Google Photos\" to choose up to 3 photos."); return;
+  }
+  picking = true;
+  try {
+    const blobs = await pickFromPhotos(m => status(m), 3);
+    if (!blobs.length) status("No photos were chosen."); else await addShots(blobs);
+  } catch (e) { console.warn(e); status(e.message === "timeout" ? "Google Photos closed without a choice. Try again." : e.message === "expired" ? "Tap again to reconnect to Google Photos." : "Couldn't bring the photos from Google Photos. Try again, or use the phone gallery.") }
+  picking = false; $("#pickPhotosL").textContent = "Choose from Google Photos (up to 3)"; $("#pickPhotos").classList.remove("ready");
+};
 $("#shotCancel").onclick = () => { shots = []; drawShots(); status("") };
 $("#shotRow").addEventListener("click", e => { const b = e.target.closest(".shotX"); if (b) { shots.splice(+b.dataset.i, 1); drawShots() } });
 $("#file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addShots(f) };

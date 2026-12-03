@@ -374,3 +374,4 @@ nav{margin-top:0}
 .srow{padding:10px;border-radius:14px;background:var(--sand)}
 .splitleft{font-weight:800;margin:10px 0}.splitleft.ok{color:#9ff5cf}.splitleft.bad{color:#ffd98a}
 .altlinks{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.altlinks .linkbtn{display:inline-flex;align-items:center;gap:8px}.altlinks .i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pickPhotos.ready{background:#4da3ff22;padding:6px 12px;border-radius:12px}
