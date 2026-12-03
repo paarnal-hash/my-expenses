@@ -343,7 +343,7 @@ function drawReview() {
  <label>Amount ($)<input type="number" inputmode="decimal" step="0.01" min="0" data-f="amount" value="${esc(p.amount)}"></label>
  <label>Category<select data-f="cat">${catOptions(p.kind, p.cat, true)}</select></label>${p.kind === "g" ? `<label>Detail <span class="muted small">(optional)</span><input data-f="sub" value="${esc(p.sub || "")}" placeholder="e.g. Pillows"></label>` : ""}<label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
  <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label>Account<select data-f="account">${accOptions(p.account ?? lastAcc)}</select></label><label>Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
- <div class="full itemlinks">${p.kind === "g" ? `<button class="linkbtn" type="button" data-split="${i}">＋ Split into another category</button>` : ""}${pending.length > 1 ? `<button class="linkbtn" type="button" data-rm="${i}" style="color:var(--warn)">Remove this one</button>` : ""}</div>${p.grp && pending[i + 1]?.grp !== p.grp ? (() => { const g = pending.filter(q => q.grp === p.grp), t = g.reduce((a, q) => a + (+q.amount || 0), 0); return `<p class="splitsum full">Split into ${g.length} categories · together ${money(Math.round(t * 100))}${p.splitTotal ? (Math.abs(t - p.splitTotal) < .005 ? " ✓ matches the original" : ` · the charge was ${money(Math.round(p.splitTotal * 100))}, ${t < p.splitTotal ? money(Math.round((p.splitTotal - t) * 100)) + " still to assign" : money(Math.round((t - p.splitTotal) * 100)) + " too much"}`) : ""}</p>` })() : ""}</div>`).join("") +
+ ${(() => { const d = dupOf(p); return d ? `<p class="duphint full">Already in Spendo? <b>${esc(d.merchant || catOf(d.kind, d.cat).name)} ${money(Math.abs(d.cents))}</b> on ${esc(d.date)}${d.account ? " · " + esc(accName(d.account)) : ""}${d.by ? " · added by " + esc(d.by) : ""}. <button class="linkbtn" type="button" data-rm="${i}">Don't add this one</button></p>` : "" })()}<div class="full itemlinks">${p.kind === "g" ? `<button class="linkbtn" type="button" data-split="${i}">＋ Split into another category</button>` : ""}${pending.length > 1 ? `<button class="linkbtn" type="button" data-rm="${i}" style="color:var(--warn)">Remove this one</button>` : ""}</div>${p.grp && pending[i + 1]?.grp !== p.grp ? (() => { const g = pending.filter(q => q.grp === p.grp), t = g.reduce((a, q) => a + (+q.amount || 0), 0); return `<p class="splitsum full">Split into ${g.length} categories · together ${money(Math.round(t * 100))}${p.splitTotal ? (Math.abs(t - p.splitTotal) < .005 ? " ✓ matches the original" : ` · the charge was ${money(Math.round(p.splitTotal * 100))}, ${t < p.splitTotal ? money(Math.round((p.splitTotal - t) * 100)) + " still to assign" : money(Math.round((t - p.splitTotal) * 100)) + " too much"}`) : ""}</p>` })() : ""}</div>`).join("") +
     `<div class="row savebar"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
 }
 $("#review").addEventListener("input", e => { const it = e.target.closest(".item"); if (!it || !e.target.dataset.f) return; const p = pending[+it.dataset.i]; const f = e.target.dataset.f; p[f] = f === "amount" ? parseFloat(e.target.value) || 0 : e.target.value; if (p.grp && ["merchant", "date", "account"].includes(f)) pending.forEach(q => { if (q.grp === p.grp) q[f] = p[f] }) });
@@ -375,7 +375,7 @@ async function removeItem(k, id) {
   const t = { ...x, deleted: true, updated: new Date().toISOString(), by: me };
   try { await store.putItem(t); allItems.set(id, t); rebuild() } catch (e) { console.warn(e) }
 }
-function rebuild() {
+function rebuild() { setTimeout(() => { try { paintCsvNote() } catch { } }, 0);
   const g = [], i = [];
   const cap = [];
   for (const x of allItems.values()) if (!x.deleted && x.y === year) (x.kind === "i" ? (CAPITAL.has(x.cat) ? cap : i) : g).push(x);
@@ -663,6 +663,33 @@ function csvGuess(row, isCard, learned) {
   const c = cats.g.find(c => c.id !== "otros" && [c.name, ...(c.hint || "").split(",")].some(h => { h = h.trim().toLowerCase(); return h.length > 2 && new RegExp("\\b" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(d) }));
   return "g:" + (c ? c.id : "otros");
 }
+// Same store? Compares the meaningful words of two names ("WWW COSTCO COM" ~ "Costco").
+const MSTOP = new Set("www com the inc llc ltd store stores debit card purchase pos and usa payment online corp co shop market whse wholesale #".split(" "));
+const mtoks = s => niceMerchant(String(s || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(w => w.length > 2 && !MSTOP.has(w) && !/^\d+$/.test(w));
+const simMerchant = (a, b) => { const A = mtoks(a), B = new Set(mtoks(b)); return A.some(w => B.has(w) || [...B].some(v => (v.length > 4 && w.startsWith(v)) || (w.length > 4 && v.startsWith(w)))) };
+const HAND = new Set(["texto", "foto", "manual", "voz", "voice", ""]);   // entered by a person (Add box, voice, photo, by hand)
+const dayDiff = (a, b) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 864e5;
+// Is this (about to be saved) entry already in Spendo, from any device or a bank file?
+function dupOf(p) {
+  const c = Math.round((+p.amount || 0) * 100); if (!c || !p.date) return null;
+  const k = p.kind === "i" ? "i" : "g";
+  const pool = [...allItems.values()].filter(x => !x.deleted && x.kind === k && dayDiff(x.date, p.date) <= 3), gs = {};
+  for (const x of pool) if (x.grp) { const g = (gs[x.grp] ||= { ...x, cents: 0 }); g.cents += x.cents }
+  return pool.concat(Object.values(gs)).find(x => Math.abs(x.cents) === c && (!p.merchant || !x.merchant || simMerchant(x.merchant, p.merchant))) || null;
+}
+// Same purchase entered twice (phone + website, or typed + photo): pairs to check.
+function findDupes() {
+  const ign = new Set(dupIgnore), cut = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
+  const xs = [...allItems.values()].filter(x => !x.deleted && !x.pending && !x.grp && x.date >= cut).sort((a, b) => a.date.localeCompare(b.date)), out = [];
+  for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length && dayDiff(xs[i].date, xs[j].date) <= 3; j++) {
+    const a = xs[i], b = xs[j]; if (a.kind !== b.kind || a.cents !== b.cents) continue;
+    if (!(HAND.has(a.src || "") || HAND.has(b.src || ""))) continue;          // two bank rows can legitimately repeat
+    if (!simMerchant(a.merchant, b.merchant)) continue;
+    const key = [a.id, b.id].sort().join("~"); if (!ign.has(key)) out.push({ a, b, key });
+  }
+  return out;
+}
+let dupIgnore = []; store.getMeta("dupIgnore").then(v => { dupIgnore = v || []; paintCsvNote() });
 function csvPlan() {
   const S = csvState, isCard = accInfo(S.acc || "").t === "card", learned = learnedCats();
   const mine0 = [...allItems.values()].filter(x => !x.deleted && accName(x.account) === S.acc), gsum = {};
@@ -670,7 +697,11 @@ function csvPlan() {
   // "processing" entries from earlier files: replaced when the bank posts them
   const pend = mine0.filter(x => x.pending), dropSet = new Set();
   const mine = mine0.filter(x => !x.pending && !(x.grp && x.kind === "g")).concat(Object.values(gsum));
-  const used = new Set(), res = { add: [], have: [], skip: [], old: [], pend: [], drop: [] };
+  const used = new Set(), res = { add: [], have: [], skip: [], old: [], pend: [], drop: [], fix: [] };
+  // things typed/spoken/photographed on any device whose account is empty or different
+  const hp0 = [...allItems.values()].filter(x => !x.deleted && !x.pending && HAND.has(x.src || "") && accName(x.account) !== S.acc), hg = {};
+  for (const x of hp0) if (x.grp && x.kind === "g") { const g = (hg[x.grp] ||= { ...x, id: "grp:" + x.grp, cents: 0, isGrp: 1 }); g.cents += x.cents }
+  const handPool = hp0.filter(x => !(x.grp && x.kind === "g")).concat(Object.values(hg));
   const sameMoney = (x, r) => (x.kind === "g" ? x.cents === -r.cents : x.cents === r.cents);
   const near = (a, b, d) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) <= d * 864e5;
   const matchPend = r => pend.find(x => !dropSet.has(x.id) && sameMoney(x, r) && near(x.date, r.date, 7));
@@ -684,7 +715,11 @@ function csvPlan() {
     if (r.skip) { res.skip.push(r); continue }
     let fromP = null; { const p = matchPend(r); if (p) { dropSet.add(p.id); res.drop.push(p.id); fromP = p } }
     const exp = -r.cents, t = new Date(r.date).getTime();
-    const hit = mine.find(x => !used.has(x.id) && (x.kind === "g" ? x.cents === exp : x.cents === r.cents) && Math.abs(new Date(x.date).getTime() - t) <= 4 * 864e5);
+    let hit = mine.find(x => !used.has(x.id) && (x.kind === "g" ? x.cents === exp : x.cents === r.cents) && Math.abs(new Date(x.date).getTime() - t) <= 4 * 864e5);
+    // Entered by hand on any device (maybe with no account or another one picked): same money, same store, within 5 days
+    if (!hit) { hit = handPool.find(x => !used.has(x.id) && sameMoney(x, r) && dayDiff(x.date, r.date) <= 5 && (simMerchant(x.merchant, r.desc) || dayDiff(x.date, r.date) <= 1)); if (hit) res.fix.push({ id: hit.id, account: S.acc }) }
+    // Same store, amount a bit different (tip added, gas pre-authorization): keep yours, update the amount to what the bank charged
+    if (!hit && r.cents < 0) { hit = handPool.concat(mine.filter(x => HAND.has(x.src || ""))).find(x => !used.has(x.id) && x.kind === "g" && !x.grp && !x.isGrp && dayDiff(x.date, r.date) <= 3 && simMerchant(x.merchant, r.desc) && Math.abs(x.cents - exp) <= Math.max(200, exp * .25)); if (hit) res.fix.push({ id: hit.id, account: S.acc, cents: exp, was: hit.cents }) }
     if (!hit && r.cents < 0) { const same = mine.filter(x => !used.has(x.id) && x.kind === "g" && Math.abs(new Date(x.date).getTime() - t) <= 864e5); outer: for (let i = 0; i < same.length; i++) for (let j = i + 1; j < same.length; j++) if (same[i].cents + same[j].cents === exp) { used.add(same[i].id); used.add(same[j].id); res.have.push(r); r._done = 1; break outer } if (r._done) continue }
     if (hit) { used.add(hit.id); res.have.push(r); continue }
     res.add.push({ ...r, cat: S.over[r.key] || (fromP ? fromP.kind + ":" + fromP.cat : csvGuess(r, isCard, learned)), ...(fromP?.sub ? { sub: fromP.sub } : {}) });
@@ -712,7 +747,7 @@ $("#impOut").addEventListener("click", async e => {
   if (e.target.id !== "csvGo" || !csvState) return; const b = e.target; b.disabled = true;
   const P = csvPlan(), now = new Date().toISOString(), S = csvState;
   const B = csvItems(P, S.acc, "csv"), items = B.all;
-  try { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild(); $("#impStatus").textContent = `Done! Added ${B.add.length} entries to ${S.acc}${B.pend.length ? `, plus ${B.pend.length} still processing` : ""}${B.drop.length ? `; ${B.drop.length} processing entr${B.drop.length > 1 ? "ies" : "y"} updated (posted or cancelled)` : ""}.`; csvState = null; $("#impOut").innerHTML = "" }
+  try { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild(); $("#impStatus").textContent = `Done! Added ${B.add.length} entries to ${S.acc}${B.pend.length ? `, plus ${B.pend.length} still processing` : ""}${B.fix.length ? `; ${B.fix.length} you had entered yourself were matched (not duplicated)` : ""}${B.drop.length ? `; ${B.drop.length} processing entr${B.drop.length > 1 ? "ies" : "y"} updated (posted or cancelled)` : ""}.`; csvState = null; $("#impOut").innerHTML = "" }
   catch (err) { console.warn(err); b.disabled = false; b.textContent = "Something failed. Tap again (nothing is duplicated)." }
 }, true);
 function csvItems(P, acc, src) {
@@ -720,7 +755,9 @@ function csvItems(P, acc, src) {
   const mk = (r, pending) => { const [k, cat] = r.cat.split(":"); const refund = k === "g" && r.cents > 0; return { id: (pending ? "pend-" : "csv-") + r.key + "-" + fnvAcc(acc), kind: k, cents: k === "g" ? -r.cents : r.cents, merchant: niceMerchant(r.desc), cat, date: r.date, y: +r.date.slice(0, 4), note: [pending ? "Processing" : "", refund ? "Refund" : "", r.desc].filter(Boolean).join(" · ").slice(0, 200), receipt: null, ...(r.sub ? { sub: r.sub } : {}), src: pending ? "csv-pending" : src, account: acc, by: me, deleted: false, created: now, updated: now, ...(pending ? { pending: true } : {}) } };
   const add = P.add.map(r => mk(r, false)).filter(x => !allItems.has(x.id)), pend = P.pend.map(r => mk(r, true)).filter(x => !allItems.has(x.id));
   const drop = P.drop.map(id => allItems.get(id)).filter(Boolean).map(x => ({ ...x, deleted: true, updated: now }));
-  return { add, pend, drop, all: [...add, ...pend, ...drop] };
+  const fixIds = (P.fix || []).flatMap(f => f.id.startsWith("grp:") ? [...allItems.values()].filter(x => !x.deleted && x.grp === f.id.slice(4)).map(x => ({ ...f, id: x.id, cents: 0 })) : [f]);
+  const fix = fixIds.map(f => { const x = allItems.get(f.id); if (!x) return null; const y = { ...x, account: acc, updated: now }; if (f.cents && f.cents !== x.cents) { y.cents = f.cents; y.note = [x.note, `Amount updated from the bank: was ${money(x.cents)}`].filter(Boolean).join(" · ").slice(0, 200) } return y }).filter(Boolean);
+  return { add, pend, drop, fix, all: [...add, ...pend, ...drop, ...fix] };
 }
 const fnvAcc = a => { let h = 0x811c9dc5; for (let i = 0; i < a.length; i++) { h ^= a.charCodeAt(i); h = Math.imul(h, 0x01000193) } return (h >>> 0).toString(36).slice(0, 4) };
 function drawImport() {
@@ -1072,20 +1109,23 @@ async function importCsvFromDrive(name, text, fid, accOver) {
   const B = csvItems(P, acc, "csv-drive"), items = B.add;
   if (B.all.length) { await store.putItems(B.all); B.all.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild() }
   if (pend.some(p => p.id === fid)) await store.setMeta("csvPending", pend.filter(p => p.id !== fid));
-  return { acc, added: items.length, have: P.have.length, skip: P.skip.filter(x => x.skip !== "zero" && x.skip !== "pending").length, pendAdded: B.pend.length, posted: B.drop.length, ids: [...items, ...B.pend].map(x => x.id) };
+  return { acc, added: items.length, have: P.have.length, skip: P.skip.filter(x => x.skip !== "zero" && x.skip !== "pending").length, pendAdded: B.pend.length, posted: B.drop.length, matched: B.fix.length, ids: [...items, ...B.pend].map(x => x.id) };
 }
 let csvMsg = null;
 async function paintCsvNote() {
   const box = $("#csvNote"), pend = (await store.getMeta("csvPending")) || [];
   let h = "";
   if (csvMsg?.needAccess) h += `<div class="cn"><span>📂 Spendo needs your OK to read the <b>Banking CSV Files</b> folder in Google Drive.</span><button class="btn main" type="button" id="cnAllow">Allow</button></div>`;
-  if (csvMsg?.done) for (const d of csvMsg.done) { const items = (d.ids || []).map(id => allItems.get(id)).filter(Boolean); h += `<div class="cn"><span>📥 <b>${esc(d.name)}</b>${d.acc ? ` → ${esc(d.acc)}` : ""}: ${d.added ? `<b>${d.added} new</b> added` : "nothing new"}${d.have ? ` · ${d.have} already in the app` : ""}${d.pendAdded ? ` · <b>${d.pendAdded} processing</b> shown until they post` : ""}${d.posted ? ` · ${d.posted} processing entr${d.posted > 1 ? "ies" : "y"} updated (posted or cancelled)` : ""}${d.skip ? ` · ${d.skip} skipped (card payments, transfers)` : ""}${d.note ? ` · ${esc(d.note)}` : ""}.</span>${items.length ? tap(reg("New from " + d.name, items.sort(byDate)), "Review") : ""}<button class="linkbtn cnX" type="button" aria-label="Dismiss">×</button></div>` }
+  if (csvMsg?.done) for (const d of csvMsg.done) { const items = (d.ids || []).map(id => allItems.get(id)).filter(Boolean); h += `<div class="cn"><span>📥 <b>${esc(d.name)}</b>${d.acc ? ` → ${esc(d.acc)}` : ""}: ${d.added ? `<b>${d.added} new</b> added` : "nothing new"}${d.have ? ` · ${d.have} already in the app` : ""}${d.pendAdded ? ` · <b>${d.pendAdded} processing</b> shown until they post` : ""}${d.matched ? ` · ${d.matched} matched to what you had entered yourself` : ""}${d.posted ? ` · ${d.posted} processing entr${d.posted > 1 ? "ies" : "y"} updated (posted or cancelled)` : ""}${d.skip ? ` · ${d.skip} skipped (card payments, transfers)` : ""}${d.note ? ` · ${esc(d.note)}` : ""}.</span>${items.length ? tap(reg("New from " + d.name, items.sort(byDate)), "Review") : ""}<button class="linkbtn cnX" type="button" aria-label="Dismiss">×</button></div>` }
+  const dups = findDupes();
+  if (dups.length) h += `<div class="cn"><span>🔁 <b>${dups.length} possible duplicate${dups.length > 1 ? "s" : ""}</b>: the same amount and store entered twice within a few days.</span>${tap(reg("Possible duplicates · delete the extra copy", dups.flatMap(d => [d.a, d.b])), "Review")}<button class="linkbtn" type="button" id="cnDupOk">They're all different</button></div>`;
   for (const p of pend) h += `<div class="cn"><span>📂 <b>${esc(p.name)}</b> (${p.n} rows) — which account is it?</span><select data-pacc="${esc(p.id)}"><option value="">Choose…</option>${allAccounts().filter(a => !accInfo(a).closed).map(a => `<option>${esc(a)}</option>`).join("")}</select></div>`;
   box.innerHTML = h; box.hidden = !h;
 }
 $("#csvNote").addEventListener("click", e => {
   if (e.target.id === "cnAllow") { csvMsg = null; paintCsvNote(); syncNow(true) }
   if (e.target.classList.contains("cnX")) { csvMsg = null; paintCsvNote() }
+  if (e.target.id === "cnDupOk") { dupIgnore = [...new Set([...dupIgnore, ...findDupes().map(d => d.key)])].slice(-500); store.setMeta("dupIgnore", dupIgnore); paintCsvNote() }
 });
 $("#csvNote").addEventListener("change", async e => {
   const id = e.target.dataset.pacc; if (!id || !e.target.value) return; const pend = (await store.getMeta("csvPending")) || [], p = pend.find(x => x.id === id);
