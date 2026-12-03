@@ -2,6 +2,7 @@
 import { store } from "./store.js";
 import { ocr, parseReceiptText } from "./receipt.js";
 import { prepForOcr } from "./ocrprep.js";
+import { readPdf } from "./pdfreceipt.js";
 import { photosReady, photosSignIn, pickFromPhotos, preloadPhotos } from "./gphotos.js";
 import { sfDefault, sfRows } from "./simplifi.js";
 import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
@@ -398,13 +399,22 @@ const drawShots = () => {
   $("#shotReadL").textContent = shots.length > 1 ? `Read receipt (${shots.length} parts)` : "Read receipt";
 };
 async function addShots(files) {
-  for (const f of files) { try { status("Getting the photo ready…"); shots.push({ view: await shrink(f, 1800, .85), ocr: await prepForOcr(f).catch(() => null) }) } catch { status("Couldn't open that photo.") } }
+  for (const f of files) {
+    try {
+      if (f.type === "application/pdf" || /\.pdf$/i.test(f.name || "")) { status("Opening the PDF…"); for (const p of await readPdf(f)) shots.push({ view: p.view, ocr: null, text: p.text }); continue }
+      if (f.type && !f.type.startsWith("image/")) { status("That file isn't a photo or a PDF."); continue }
+      status("Getting the photo ready…"); shots.push({ view: await shrink(f, 1800, .85), ocr: await prepForOcr(f).catch(() => null) });
+    } catch (e) { console.warn(e); status("Couldn't open that file.") }
+  }
   drawShots(); if (shots.length) { status(""); $("#shots").scrollIntoView({ block: "nearest", behavior: "smooth" }) }
 }
 $("#cam").onclick = () => $("#file").click();
 $("#shotAdd").onclick = () => $("#file").click();
 $("#shotGal").onclick = () => $("#fileGal").click();
 preloadPhotos();
+$("#upFiles").onclick = () => $("#fileGal").click();
+// On phones the Upload button already reaches Google Photos and Drive; the direct Google Photos window is for the computer.
+if (matchMedia("(pointer:coarse)").matches) $("#pickPhotos").hidden = true;
 let picking = false;
 $("#pickPhotos").onclick = async () => {
   if (picking) return;
@@ -452,11 +462,11 @@ $("#shotRead").onclick = async () => {
   $("#shotRead").disabled = true; let texts = [], url = null;
   try {
     const lbl = i => n > 1 ? `part ${i + 1} of ${n}` : "your receipt";
-    for (let i = 0; i < n; i++) texts.push(await ocr(parts[i].ocr || parts[i].view, p => status(`Nom nom… reading ${lbl(i)} ${Math.round(p * 100)}%`)));
+    for (let i = 0; i < n; i++) texts.push(parts[i].text && parts[i].text.length > 20 ? parts[i].text : await ocr(parts[i].ocr || parts[i].view, p => status(`Nom nom… reading ${lbl(i)} ${Math.round(p * 100)}%`)));
     // If the items don't add up to the subtotal (or no total was found), read the plain photos too and keep the better reading.
     const score = ts => { const r = parseReceiptText(joinTexts(ts), todayStr()), sum = (r.items || []).reduce((a, x) => a + x.price, 0), ref = r.subtotal || r.total; return !r.total ? 1e6 : Math.abs(sum - ref) - (r.date !== todayStr() ? .01 : 0) };
     const s1 = score(texts);
-    if (s1 > .05 && parts.some(p => p.ocr)) { const t2 = []; for (let i = 0; i < n; i++) t2.push(await ocr(parts[i].view, p => status(`Double-checking ${lbl(i)} ${Math.round(p * 100)}%`))); if (score(t2) < s1) texts = t2 }
+    if (s1 > .05 && parts.some(p => p.ocr && !p.text)) { const t2 = []; for (let i = 0; i < n; i++) t2.push(await ocr(parts[i].view, p => status(`Double-checking ${lbl(i)} ${Math.round(p * 100)}%`))); if (score(t2) < s1) texts = t2 }
   } catch (err) { console.warn(err) }
   try { url = n > 1 ? await stitch(parts.map(p => p.view)) : parts[0].view } catch { url = parts[0].view }
   let r = { items: [] }; try { r = receiptItems(joinTexts(texts)) } catch (err) { console.warn(err) }

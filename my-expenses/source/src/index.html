@@ -58,7 +58,7 @@
       <button class="b-go" id="go" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>Done</button>
     </div>
     <input type="file" id="file" accept="image/*" capture="environment" hidden>
-    <input type="file" id="fileGal" accept="image/*" multiple hidden>
+    <input type="file" id="fileGal" accept="image/*,application/pdf,.pdf" multiple hidden>
     <div class="shots" id="shots" hidden>
       <p class="shotsHelp">Long receipt? Take one photo per part, top to bottom, with a little overlap. Spendo joins them into one picture.</p>
       <div class="shotRow" id="shotRow"></div>
@@ -67,9 +67,9 @@
         <button class="btn main" type="button" id="shotRead"><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg><span id="shotReadL">Read receipt</span></button>
         <button class="btn" type="button" id="shotAdd"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Add next part</button>
       </div>
-      <div class="shotLinks"><button class="linkbtn" type="button" id="shotGal">Add from phone gallery</button><button class="linkbtn" type="button" id="shotCancel">Cancel</button></div>
+      <div class="shotLinks"><button class="linkbtn" type="button" id="shotGal">Add another photo or file</button><button class="linkbtn" type="button" id="shotCancel">Cancel</button></div>
     </div>
-    <div class="altlinks"><button class="linkbtn" id="pickPhotos" type="button"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg><span id="pickPhotosL">Choose from Google Photos (up to 3)</span></button><button class="linkbtn" id="manual" type="button">or enter it by hand</button></div>
+    <div class="altlinks"><button class="linkbtn" id="upFiles" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 14v6h14v-6"/></svg>Upload a receipt (Google Photos, Drive, Files, PDF)</button><button class="linkbtn" id="pickPhotos" type="button"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg><span id="pickPhotosL">Choose from Google Photos (up to 3)</span></button><button class="linkbtn" id="manual" type="button">or enter it by hand</button></div>
     <p class="miclang" id="micLangRow">Speaking: <b id="micLangL">English</b> · <button class="linkbtn" type="button" id="micLang">cambiar a Español</button></p>
     <p class="hintbox" id="micHint" hidden>Tap the <b>microphone on your keyboard</b> and say, for example, "Spent 50 dollars at Whole Foods". Then tap <b>Done</b>.</p>
     <div class="status" id="status"></div>
