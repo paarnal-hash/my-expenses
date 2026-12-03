@@ -352,3 +352,9 @@ nav{margin-top:0}
 .rlines li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14.5px}
 .rlines li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .warnline{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#ffc75f22;color:#ffd98a;font-size:14px}.okline{margin:8px 0 0;color:#9ff5cf;font-size:14px;font-weight:700}
+
+.miclang{margin:8px 0 0;font-size:13.5px;color:var(--soft)}
+.miclang .linkbtn{font-size:13.5px;padding:0}
+.b-mic.rec{background:#e5484d!important;color:#fff!important;animation:micpulse 1.2s ease-in-out infinite}
+@keyframes micpulse{50%{box-shadow:0 0 0 8px #e5484d33}}
+@media(prefers-reduced-motion:reduce){.b-mic.rec{animation:none}}

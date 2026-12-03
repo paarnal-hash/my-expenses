@@ -369,7 +369,24 @@ async function go() {
 $("#go").onclick = go;
 $("#txt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go() } });
 $("#manual").onclick = () => { status(""); showReview([{ kind: "g", amount: "", merchant: "", cat: "otros", date: todayStr(), note: "", src: "manual" }]) };
-$("#mic").onclick = () => { $("#micHint").hidden = false; $("#txt").focus() };
+/* ---------- Speak: talk and Spendo writes it down ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false, micLang = "en-US";
+store.getMeta("micLang").then(v => { if (v) micLang = v; paintLang() });
+function paintLang() { const es = micLang.startsWith("es"); $("#micLangL").textContent = es ? "Español" : "English"; $("#micLang").textContent = es ? "switch to English" : "cambiar a Español" }
+$("#micLang").onclick = () => { micLang = micLang.startsWith("es") ? "en-US" : "es-US"; store.setMeta("micLang", micLang); paintLang() };
+function micUI(on) { listening = on; $("#mic").classList.toggle("rec", on); $("#micL").textContent = on ? "Listening… tap to stop" : "Speak" }
+$("#mic").onclick = () => {
+  if (!SR) { $("#micLangRow").hidden = true; $("#micHint").hidden = false; $("#txt").focus(); return }
+  if (listening && rec) { rec.stop(); return }
+  rec = new SR(); rec.lang = micLang; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  const before = $("#txt").value.trim(); let finalTxt = "", gotSomething = false, failed = false;
+  rec.onstart = () => { micUI(true); status(micLang.startsWith("es") ? "Te escucho… di por ejemplo \"Gasté 50 dólares en Whole Foods\"." : "Listening… say, for example, \"Spent 50 dollars at Whole Foods\".") };
+  rec.onresult = e => { let interim = ""; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) finalTxt += t; else interim += t } gotSomething = true; $("#txt").value = [before, (finalTxt + " " + interim).trim()].filter(Boolean).join(" ") };
+  rec.onerror = e => { micUI(false); failed = true; const m = { "not-allowed": "Spendo isn't allowed to use the microphone. Tap the lock or ⓘ next to the address (or in the app: long-press the Spendo icon › App info › Permissions) and allow the Microphone.", "service-not-allowed": "Spendo isn't allowed to use the microphone. Allow it in the phone's settings for Chrome.", "no-speech": "I didn't hear anything. Tap Speak and try again.", "audio-capture": "No microphone found.", "network": "Speaking needs internet. You can type it instead." }[e.error]; if (m) status(m) };
+  rec.onend = () => { micUI(false); if (gotSomething && finalTxt.trim()) go(); else if (!gotSomething && !failed) status("I didn't hear anything. Tap Speak and try again.") };
+  try { rec.start() } catch (err) { micUI(false); status("Couldn't start the microphone. Try again.") }
+};
 /* ---------- receipt photos: one or several parts, joined into one picture ---------- */
 let shots = [], receiptLines = [], receiptSub = 0;
 const drawShots = () => {
