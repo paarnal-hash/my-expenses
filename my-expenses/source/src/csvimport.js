@@ -58,8 +58,9 @@ export function readBankCSV(text, fileName = "") {
     const cents = Math.round(v * 100); // + money in, - money out
     const key = [date, cents, desc].join("|"); seen[key] = (seen[key] || 0) + 1;
     const dt = desc + " " + type;
+    const why = INVEST.test(dt) ? "investment" : CARDPAY.test(dt) || /^payment$/i.test(type) || (ISSUER.test(dt) && PAYWORD.test(dt)) || (cents > 0 && AMBIG.test(dt)) ? "card payment" : SKIP.test(dt) ? "transfer" : "";
     const skip = cents === 0 ? "zero" : pending ? "pending" : INVEST.test(dt) ? "investment" : CARDPAY.test(dt) || /^payment$/i.test(type) || (ISSUER.test(dt) && PAYWORD.test(dt)) || (cents > 0 && AMBIG.test(dt)) ? "card payment" : SKIP.test(dt) ? "transfer" : "";
-    out.push({ date, cents, desc, type, skip, key: fnv(key) + "-" + seen[key] });
+    out.push({ date, cents, desc, type, skip, ...(pending && why ? { why } : {}), key: fnv(key) + "-" + seen[key] });
     // running balance printed by the bank (Fidelity "Cash Balance", DCU "Balance"…)
     const bn = !pending && bal ? toNum(bal) : null; if (bn != null && isFinite(bn)) balRows.push({ date, cents: Math.round(bn * 100), i: out.length - 1 });
   }

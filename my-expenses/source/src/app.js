@@ -9,7 +9,7 @@ import { readBankCSV, niceMerchant, mkey } from "./csvimport.js";
 import { initSync, syncNow, changed as syncChanged, connect as syncConnect, disconnect as syncDisconnect, importPendingCsv } from "./gdrive.js";
 // Any change saved on this device is also sent to Google Drive (when Drive sync is on).
 for (const k of ["putItem", "putItems"]) { const f = store[k]; store[k] = async (...a) => { const r = await f(...a); syncChanged(); return r } }
-{ const f = store.setMeta; store.setMeta = async (k, v) => { const r = await f(k, v); if (["settings", "budget", "balances", "invest"].includes(k)) syncChanged(); return r } }
+{ const f = store.setMeta; store.setMeta = async (k, v) => { const r = await f(k, v); if (["settings", "budget", "balances", "invest", "ledger"].includes(k)) syncChanged(); return r } }
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -131,7 +131,7 @@ function bars(k, list) {
   const s = Object.entries(by).sort((a, b) => b[1] - a[1]); const max = Math.max(...s.map(x => x[1]), 1);
   return s.map(([id, v]) => { const c = catOf(k, id); return `<button class="bar" data-cat="${esc(id)}" data-k="${k}" type="button"><span class="nm"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(2, Math.max(0, v) / max * 100)}%;background:${esc(c.color)}"></span></span><span class="amt">${money(v)}</span></button>` }).join("") || '<p class="muted">Nothing yet this year.</p>';
 }
-let balances = {}, balEdit = "", invest = { items: [], updated: "" }, invEdit = "";
+let balances = {}, ledger = {}, balEdit = "", invest = { items: [], updated: "" }, invEdit = "";
 const CAPITAL = new Set(["home-sale"]); // money that was invested, not spendable income
 const mmCash = () => balances["Fidelity Cash Management"];
 const BAL_NOTE = { "Fidelity Cash Management": "Only the cash held in the money market (core). CDs and other invested money don't count." };
@@ -161,7 +161,7 @@ function renderAccounts(G, I) {
   const li = a => { const f = accInfo(a), r = st[a], y = yr[a] || { i: 0, g: 0 };
     const sub = [f.own, f.note, r.n ? `${r.n} ${r.n === 1 ? "entry" : "entries"} · last ${fmtD(r.last)}` : "No entries yet"].filter(Boolean).join(" · ");
     const bal = balances[a], canBal = f.t !== "card" && !f.closed;
-    const balTxt = canBal ? `<span class="bal">${bal ? `Balance <b>${money(bal.cents)}</b> · ${fmtAsOf(bal.asOf)}` : "No balance yet"} <button class="linkbtn" data-bal="${esc(a)}" type="button">${bal ? "update" : "add"}</button></span>${BAL_NOTE[a] && bal ? `<span class="muted small">${esc(BAL_NOTE[a])}</span>` : ""}` : "";
+    const balTxt = canBal ? `<span class="bal">${bal ? `Balance <b>${money(bal.cents)}</b> · ${fmtAsOf(bal.asOf)}${(() => { const ex = expectedBal(a); return ex ? ` · about <b>${money(ex.cents)}</b> now (${ex.n} newer, incl. transfers & payments)` : "" })()}` : "No balance yet"} <button class="linkbtn" data-bal="${esc(a)}" type="button">${bal ? "update" : "add"}</button></span>${BAL_NOTE[a] && bal ? `<span class="muted small">${esc(BAL_NOTE[a])}</span>` : ""}` : "";
     const balEd = balEdit === a ? `<span class="bedit" style="width:100%"><input type="number" step="0.01" inputmode="decimal" value="${bal ? (bal.cents / 100).toFixed(2) : ""}" placeholder="Balance today" aria-label="Balance"><button class="btn main" data-balsave="${esc(a)}" type="button">Save</button></span>` : "";
     return `<li class="acc t-${f.t}${f.closed ? " closed" : ""}" data-acc="${esc(a)}"><span class="ai"><svg viewBox="0 0 24 24" aria-hidden="true">${ACC_ICON[f.t]}</svg></span><span class="t"><b>${esc(a)}</b><span class="muted">${esc(sub)}</span>${balTxt}${balEd}</span><span class="aa">${y.i ? `<b class="inc">${tap(reg(a + " · came in " + year, I.filter(e => accName(e.account) === a)), "+" + money(y.i))}</b>` : ""}${y.g ? `<b class="${y.g < 0 ? "inc" : ""}">${tap(reg(a + " · went out " + year, G.filter(e => accName(e.account) === a)), y.g > 0 ? "−" + money(y.g) : "+" + money(-y.g) + " back")}</b>` : ""}${!y.i && !y.g ? '<span class="muted">–</span>' : ""}</span></li>` };
   let h = ""; for (const [t, label] of ACC_GROUPS) { const L = open.filter(a => accInfo(a).t === t).sort((a, b) => st[b].n - st[a].n); if (L.length) h += `<h3 class="ag">${label}</h3><ul class="list accs">${L.map(li).join("")}</ul>` }
@@ -708,6 +708,7 @@ function csvPlan() {
   for (const r of S.rows) {
     if (r.date < S.from) { res.old.push(r); continue }
     if (r.skip === "pending") {
+      if (r.why) { res.skip.push({ ...r, skip: r.why }); continue }   // a processing transfer/payment: counts in the balance only
       const id = "pend-" + r.key + "-" + fnvAcc(S.acc);
       if (pend.some(x => x.id === id) || matchPend(r) || mine.some(x => sameMoney(x, r) && near(x.date, r.date, 2) && x.src !== "csv-pending")) { res.skip.push(r); continue }
       res.pend.push({ ...r, cat: S.over[r.key] || csvGuess(r, isCard, learned) }); continue;
@@ -746,7 +747,7 @@ $("#impOut").addEventListener("change", e => {
 $("#impOut").addEventListener("click", async e => {
   if (e.target.id !== "csvGo" || !csvState) return; const b = e.target; b.disabled = true;
   const P = csvPlan(), now = new Date().toISOString(), S = csvState;
-  const B = csvItems(P, S.acc, "csv"), items = B.all; const balUp = balFromCsv(S.acc, S.balance);
+  const B = csvItems(P, S.acc, "csv"), items = B.all; ledgerFromCsv(S.acc, S.rows); const balUp = balFromCsv(S.acc, S.balance);
   try { await store.putItems(items); items.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild(); $("#impStatus").textContent = `Done! Added ${B.add.length} entries to ${S.acc}${B.pend.length ? `, plus ${B.pend.length} still processing` : ""}${B.fix.length ? `; ${B.fix.length} you had entered yourself were matched (not duplicated)` : ""}${B.drop.length ? `; ${B.drop.length} processing entr${B.drop.length > 1 ? "ies" : "y"} updated (posted or cancelled)` : ""}${balUp ? `. Balance updated to ${money(S.balance.cents)} as of ${S.balance.date}` : ""}.`; csvState = null; $("#impOut").innerHTML = "" }
   catch (err) { console.warn(err); b.disabled = false; b.textContent = "Something failed. Tap again (nothing is duplicated)." }
 }, true);
@@ -1011,7 +1012,7 @@ async function buildExport(withPhotos) {
   const items = [...allItems.values()];
   let receipts = [];
   if (withPhotos) { const used = new Set(items.filter(x => x.receipt && !x.deleted).map(x => x.receipt)); receipts = (await store.allReceipts()).filter(r => used.has(r.id)) }
-  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, budget, balances, invest, items, receipts };
+  return { app: "misgastos", v: 1, from: me, device: deviceId, exported: new Date().toISOString(), settings: { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated }, budget, balances, ledger, invest, items, receipts };
 }
 $("#shareBtn").onclick = async () => {
   const btn = $("#shareBtn"); btn.disabled = true;
@@ -1067,6 +1068,7 @@ async function mergeIn(p) {
     if (nw.length) { await store.putReceipts(nw.map(r => ({ id: r.id, data: r.data }))); photos = nw.length }
   }
   if (p.budget && Array.isArray(p.budget.lines) && p.budget.lines.length && (p.budget.v || 1) >= BUD_V && String(p.budget.updated || "") > String(budget.updated || "")) { budget = { v: BUD_V, acc: undefined, cap: +p.budget.cap > 0 ? Math.round(+p.budget.cap) : 1076826, qcap: Array.isArray(p.budget.qcap) ? p.budget.qcap.map(x => Math.round(+x) || 0) : [404186, 672640], qinc: Array.isArray(p.budget.qinc) ? p.budget.qinc.map(x => Math.round(+x) || 0) : [576495, 571495], lines: p.budget.lines.filter(l => l && typeof l.id === "string" && ["inc", "bill", "var", "pay", "extra"].includes(l.t)).map(l => ({ anchor: l.anchor ? String(l.anchor).slice(0, 10) : undefined, id: l.id, q: +l.q === 2 ? 2 : 1, t: l.t, name: String(l.name || "").slice(0, 80), acc: l.acc ? String(l.acc).slice(0, 60) : undefined, amt: Math.round(+l.amt || 0), day: +l.day || 1, re: l.re ? String(l.re).slice(0, 200) : undefined, cats: Array.isArray(l.cats) ? l.cats.map(String) : undefined, min: l.min != null ? +l.min : undefined, max: l.max != null ? +l.max : undefined })), updated: String(p.budget.updated) }; await store.setMeta("budget", budget) }
+  if (p.ledger && typeof p.ledger === "object") { let ch = false; for (const [a, L] of Object.entries(p.ledger)) { if (!L || typeof L.rows !== "object") continue; const c = ledger[a]; if (!c || String(L.updated || "") > String(c.updated || "")) { const rows = {}; for (const [k, r] of Object.entries(L.rows).slice(0, 5000)) if (r && /^\d{4}-\d{2}-\d{2}$/.test(r.d) && typeof r.c === "number") rows[String(k).slice(0, 40)] = { d: r.d, c: Math.round(r.c), ...(r.p ? { p: 1 } : {}), ...(r.t ? { t: String(r.t).slice(0, 14) } : {}) }; ledger[String(a).slice(0, 80)] = { rows, upto: String(L.upto || "").slice(0, 10), updated: String(L.updated || "") }; ch = true } } if (ch) await store.setMeta("ledger", ledger) }
   if (p.balances && typeof p.balances === "object") { let ch = false; for (const [a, b] of Object.entries(p.balances)) { if (!b || typeof b.cents !== "number" || !/^\d{4}-\d{2}-\d{2}$/.test(b.asOf || "")) continue; const c = balances[a]; if (!c || String(b.updated || "") > String(c.updated || "")) { balances[String(a).slice(0, 80)] = { cents: Math.round(b.cents), asOf: b.asOf, updated: String(b.updated || "") }; ch = true } } if (ch) await store.setMeta("balances", balances) }
   if (p.invest && Array.isArray(p.invest.items) && String(p.invest.updated || "") > String(invest.updated || "")) { invest = { asOf: /^\d{4}-\d{2}-\d{2}$/.test(p.invest.asOf || "") ? p.invest.asOf : "", updated: String(p.invest.updated), items: p.invest.items.filter(x => x && typeof x.id === "string" && typeof x.cents === "number").map(x => ({ id: x.id, name: String(x.name || "").slice(0, 100), cents: Math.round(x.cents), rate: typeof x.rate === "number" ? x.rate : null, matures: /^\d{4}-\d{2}-\d{2}$/.test(x.matures || "") ? x.matures : null, bought: /^\d{4}-\d{2}-\d{2}$/.test(x.bought || "") ? x.bought : null })) }; await store.setMeta("invest", invest) }
   const st = p.settings;
@@ -1105,8 +1107,25 @@ function balFromCsv(acc, b) {
   if (cur && cur.asOf === b.date && cur.cents === b.cents) return false;
   balances[acc] = { cents: b.cents, asOf: b.date, updated: new Date().toISOString(), src: "csv" }; store.setMeta("balances", balances).catch(() => { }); return true;
 }
+// Every row of the bank's file (purchases, deposits, transfers, card payments, investments, processing) is kept
+// per account for the balance only; transfers and payments still stay out of spending and income.
+function ledgerFromCsv(acc, rows) {
+  if (!acc || accInfo(acc).t === "card" || !rows?.length) return;
+  const L = ledger[acc] || { rows: {}, upto: "" };
+  for (const [k, r] of Object.entries(L.rows)) if (r.p) delete L.rows[k];          // processing rows are re-listed by each new file
+  for (const r of rows) if (r.cents) L.rows[r.key] = { d: r.date, c: r.cents, ...(r.skip === "pending" ? { p: 1 } : {}), ...(r.skip && r.skip !== "pending" ? { t: r.skip } : {}) };
+  const top = rows.reduce((m, r) => r.date > m ? r.date : m, ""); if (top > L.upto) L.upto = top;
+  L.updated = new Date().toISOString(); ledger[acc] = L; store.setMeta("ledger", ledger).catch(() => { });
+}
 // Balance + anything on the account after that day (including processing) = what to expect today.
-function expectedBal(acc) { const b = balances[acc]; if (!b) return null; let c = b.cents, n = 0; for (const x of allItems.values()) { if (x.deleted || accName(x.account) !== acc || x.date <= b.asOf) continue; c += x.kind === "i" ? x.cents : -x.cents; n++ } return n ? { cents: c, n } : null }
+function expectedBal(acc) {
+  const b = balances[acc], L = ledger[acc]; if (!b) return null;
+  if (L) { let c = b.cents, n = 0; for (const r of Object.values(L.rows)) if (r.p || r.d > b.asOf) { c += r.c; n++ }
+    for (const x of allItems.values()) { if (x.deleted || x.pending || accName(x.account) !== acc || x.date <= (L.upto > b.asOf ? L.upto : b.asOf)) continue; c += x.kind === "i" ? x.cents : -x.cents; n++ }
+    return n ? { cents: c, n } : null }
+  return expectedBal0(acc);
+}
+function expectedBal0(acc) { const b = balances[acc]; if (!b) return null; let c = b.cents, n = 0; for (const x of allItems.values()) { if (x.deleted || accName(x.account) !== acc || x.date <= b.asOf) continue; c += x.kind === "i" ? x.cents : -x.cents; n++ } return n ? { cents: c, n } : null }
 async function importCsvFromDrive(name, text, fid, accOver) {
   const head = text.slice(0, 400).toLowerCase();
   if (/payee/.test(head) && /category/.test(head) && /exclusion|reviewed/.test(head)) return { acc: "", added: 0, note: "Simplifi export: bring it in by hand on Settings" };
@@ -1116,7 +1135,7 @@ async function importCsvFromDrive(name, text, fid, accOver) {
   if (!acc) { if (!pend.some(p => p.id === fid)) { pend.push({ id: fid, name, fmt: r.fmt, n: r.rows.length }); await store.setMeta("csvPending", pend) } paintCsvNote(); return { needsAcc: true } }
   const keep = csvState; let P; csvState = { ...r, name, acc, from: `${new Date().getFullYear()}-01-01`, over: {} }; try { P = csvPlan() } finally { csvState = keep }
   const B = csvItems(P, acc, "csv-drive"), items = B.add;
-  const balUp = balFromCsv(acc, r.balance); if (balUp && !B.all.length) rebuild();
+  ledgerFromCsv(acc, r.rows); const balUp = balFromCsv(acc, r.balance); if (balUp && !B.all.length) rebuild();
   if (B.all.length) { await store.putItems(B.all); B.all.forEach(x => allItems.set(x.id, x)); ensureCats(); rebuild() }
   if (pend.some(p => p.id === fid)) await store.setMeta("csvPending", pend.filter(p => p.id !== fid));
   return { acc, added: items.length, have: P.have.length, skip: P.skip.filter(x => x.skip !== "zero" && x.skip !== "pending").length, pendAdded: B.pend.length, posted: B.drop.length, matched: B.fix.length, bal: balUp ? r.balance : null, ids: [...items, ...B.pend].map(x => x.id) };
@@ -1141,7 +1160,7 @@ $("#csvNote").addEventListener("change", async e => {
   const id = e.target.dataset.pacc; if (!id || !e.target.value) return; const pend = (await store.getMeta("csvPending")) || [], p = pend.find(x => x.id === id);
   try { const res = await importPendingCsv(id, p.name, e.target.value); csvMsg = { done: [{ name: p.name, ...res }] }; paintCsvNote() } catch (err) { console.warn(err); toast("Couldn't bring that file in. Tap Sync and try again.") }
 });
-store.getMeta("csvPendV").then(v => { if ((v || 0) < 2) { store.setMeta("csvSeen", {}); store.setMeta("csvPendV", 2) } });
+store.getMeta("csvPendV").then(v => { if ((v || 0) < 3) { store.setMeta("csvSeen", {}); store.setMeta("csvPendV", 3) } });
 paintCsvNote();
 initSync({ importCsv: importCsvFromDrive, onCsv: m => { csvMsg = m.needAccess ? { needAccess: true } : { done: m.done }; paintCsvNote() }, getMeta: k => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v), build: () => buildExport(false), merge: async p => { await mergeIn(p); ensureCats() }, onStatus: s => { gs = s; paintSync() } });
 
@@ -1160,7 +1179,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     syncMeta = (await store.getMeta("sync")) || {};
     for (const x of await store.allItems()) allItems.set(x.id, x);
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length && (bd.v || 1) >= BUD_V) budget = bd }
-    balances = (await store.getMeta("balances")) || {};
+    balances = (await store.getMeta("balances")) || {}; ledger = (await store.getMeta("ledger")) || {};
     { const iv = await store.getMeta("invest"); if (iv && Array.isArray(iv.items)) invest = iv }
     ensureCats(); await addNewCats(); await renameCats();
     me = await store.getMeta("me");
