@@ -27,7 +27,7 @@ const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, se
 export function parseReceiptText(text, today) {
   const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean);
   const low = text.toLowerCase();
-  let merchant = MERCHANTS.find(m => low.includes(m.toLowerCase().replace("'", "")) || low.includes(m.toLowerCase())) || "";
+  let merchant = /wholesale|costco/i.test(text) ? "Costco" : MERCHANTS.find(m => low.includes(m.toLowerCase().replace("'", "")) || low.includes(m.toLowerCase())) || "";
   if (!merchant) { const l = lines.find(l => /[a-z]{3,}/i.test(l) && !/receipt|recibo|welcome|store|tel|phone|www|\d{3}[-.]\d{3}/i.test(l)); merchant = l ? l.replace(/[^\p{L}\p{N}&' .-]/gu, "").trim().slice(0, 40) : "" }
   // date
   let date = today, m;
@@ -43,7 +43,10 @@ export function parseReceiptText(text, today) {
     if (/sub\s*-?\s*total/i.test(l)) subtotal = a;
     else if (/(^|\s)(grand\s+)?total|amount\s+due|balance\s+due|total\s+a\s+pagar|importe/i.test(l) && !/tax|savings|ahorro|items?\b/i.test(l)) total = total == null ? a : Math.max(total, a);
   }
+  let tax = null; for (const l of lines) { const a = amtOf(l); if (a != null && /\btax\b/i.test(l) && !/sub|before|exempt/i.test(l)) tax = a }
   const all = lines.map(amtOf).filter(a => a != null && a > 0);
+  // Cross-check: total should equal subtotal + tax; prefer a printed amount that does.
+  if (subtotal != null && tax != null) { const want = Math.round((subtotal + tax) * 100) / 100, hit = all.find(a => Math.abs(a - want) < .005); if (hit) total = hit; else if (total == null || Math.abs(total - want) > .01) total = want }
   if (total == null && all.length) total = Math.max(...all);
   // wine/spirits lines
   let wine = 0;

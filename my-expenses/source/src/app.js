@@ -79,12 +79,13 @@ const GROUPS = [
   { id: "edu", name: "Education", color: "#c084fc", cats: ["educacion"] },
   { id: "tax", name: "Taxes & fees", color: "#94a3b8", cats: ["impuestos"] },
   { id: "other", name: "Other", color: "#64748b", cats: ["otros"] }];
-const groupOf = (k, id) => { if (k !== "g") { const c = catOf(k, id); return { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 } } const c = catOf("g", id), g = GROUPS.find(g => g.cats.includes(c.id)); return g || { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 } };
-const groupList = () => { const out = GROUPS.map(g => ({ ...g, cats: g.cats.filter(id => cats.g.some(c => c.id === id)) })).filter(g => g.cats.length); for (const c of cats.g) if (!GROUPS.some(g => g.cats.includes(c.id))) out.splice(out.length - 1, 0, { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 }); return out };
+const groupOf = (k, id) => { if (k !== "g") { const c = catOf(k, id); return { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 } } const c = catOf("g", id), g = GROUPS.find(g => g.cats.includes(c.id)) || (c.group && GROUPS.find(g => g.id === c.group)); return g || { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 } };
+const groupList = () => { const out = GROUPS.map(g => ({ ...g, cats: g.cats.filter(id => cats.g.some(c => c.id === id)).concat(cats.g.filter(c => c.group === g.id && !g.cats.includes(c.id)).map(c => c.id)) })).filter(g => g.cats.length); for (const c of cats.g) if (!GROUPS.some(g => g.cats.includes(c.id)) && !(c.group && GROUPS.some(g => g.id === c.group))) out.splice(out.length - 1, 0, { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 }); return out };
 const subName = (g, c) => g.cats.length > 1 ? c.name : "";
 const chipName = (e, multi) => multi ? (["casa"].includes(e.cat) && subOf(e) ? subOf(e) : catOf("g", e.cat).name) : subOf(e);
 const catLabel = e => { const g = groupOf(e.kind, e.cat), c = catOf(e.kind, e.cat), d = typeof subOf === "function" ? subOf(e) : ""; return e.kind !== "g" ? c.name + (d ? " › " + d : "") : g.name + (d ? " › " + d : g.cats.length > 1 ? " › " + c.name : "") };
-const catOptions = (k, sel) => k !== "g" ? cats[k].map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("") : groupList().map(g => `<optgroup label="${esc(g.name)}">${g.cats.map(id => catOf("g", id)).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(g.cats.length > 1 ? c.name : g.name)}</option>`).join("")}</optgroup>`).join("");
+const catOptions = (k, sel, withNew) => (withNew && k === "g" ? `<option value="__new">＋ New category…</option>` : "") + catOptions0(k, sel);
+const catOptions0 = (k, sel) => k !== "g" ? cats[k].map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("") : groupList().map(g => `<optgroup label="${esc(g.name)}">${g.cats.map(id => catOf("g", id)).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(g.cats.length > 1 ? c.name : g.name)}</option>`).join("")}</optgroup>`).join("");
 const grpFilterOpts = pre => groupList().filter(g => g.cats.length > 1).map(g => `<option value="${pre}grp~${g.id}">All of ${esc(g.name)}</option>`).join("");
 const LISTS = {}; let listSeq = 0;
 function reg(title, items) { const k = "L" + (++listSeq); LISTS[k] = { title, items }; return k }
@@ -311,7 +312,7 @@ function drawReview() {
     (pendingReceipt && receiptLines.length ? `<details class="rlines" open><summary>${receiptLines.length} items read from the receipt · ${money(Math.round(receiptLines.reduce((a, x) => a + x.price, 0) * 100))}</summary><ul>${receiptLines.map(x => `<li><span>${esc(x.name)}</span><b>${x.price.toFixed(2)}</b></li>`).join("")}</ul>${(() => { const t = receiptLines.reduce((a, x) => a + x.price, 0); return receiptSub && Math.abs(t - receiptSub) > .02 ? `<p class="warnline">These add up to ${money(Math.round(t * 100))}, but the receipt's subtotal is ${money(Math.round(receiptSub * 100))}. A price was probably misread; the total above comes from the receipt's TOTAL line.</p>` : receiptSub ? `<p class="okline">✓ Items match the receipt's subtotal.</p>` : "" })()}<p class="muted small">The items are saved in the note.</p></details>` : "") +
     pending.map((p, i) => `<div class="item" data-i="${i}"><label class="full">Type<span class="seg" data-kind="${i}"><button type="button" data-v="g" class="${p.kind === "g" ? "on" : ""}">I spent</button><button type="button" data-v="i" class="${p.kind === "i" ? "on" : ""}">Came in</button></span></label>
  <label>Amount ($)<input type="number" inputmode="decimal" step="0.01" min="0" data-f="amount" value="${esc(p.amount)}"></label>
- <label>Category<select data-f="cat">${catOptions(p.kind, p.cat)}</select></label><label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
+ <label>Category<select data-f="cat">${catOptions(p.kind, p.cat, true)}</select></label><label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
  <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label>Account<select data-f="account">${accOptions(p.account ?? lastAcc)}</select></label><label>Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
  <div class="full itemlinks">${p.kind === "g" ? `<button class="linkbtn" type="button" data-split="${i}">＋ Split into another category</button>` : ""}${pending.length > 1 ? `<button class="linkbtn" type="button" data-rm="${i}" style="color:var(--warn)">Remove this one</button>` : ""}</div>${p.grp && pending[i + 1]?.grp !== p.grp ? (() => { const g = pending.filter(q => q.grp === p.grp), t = g.reduce((a, q) => a + (+q.amount || 0), 0); return `<p class="splitsum full">Split into ${g.length} categories · together ${money(Math.round(t * 100))}${p.splitTotal ? (Math.abs(t - p.splitTotal) < .005 ? " ✓ matches the original" : ` · the charge was ${money(Math.round(p.splitTotal * 100))}, ${t < p.splitTotal ? money(Math.round((p.splitTotal - t) * 100)) + " still to assign" : money(Math.round((t - p.splitTotal) * 100)) + " too much"}`) : ""}</p>` })() : ""}</div>`).join("") +
     `<div class="row savebar"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
@@ -414,7 +415,7 @@ $("#shotGal").onclick = () => $("#fileGal").click();
 preloadPhotos();
 $("#upFiles").onclick = () => $("#fileGal").click();
 // On phones the Upload button already reaches Google Photos and Drive; the direct Google Photos window is for the computer.
-if (/Android|iPhone|iPad/i.test(navigator.userAgent)) $("#pickPhotos").hidden = true;
+
 let picking = false;
 $("#pickPhotos").onclick = async () => {
   if (picking) return;
@@ -491,7 +492,7 @@ function openEdit(k, id) {
   const x = data[k].find(e => e.id === id) || (allItems.get(id) && !allItems.get(id).deleted ? allItems.get(id) : null); if (!x) return; let nk = k;
   const draw = () => {
     $("#dlgBody").innerHTML = `<h2>Edit</h2><div class="item" style="border:0;padding:0"><label class="full">Type<span class="seg" id="eK"><button type="button" data-v="g" class="${nk === "g" ? "on" : ""}">Expense</button><button type="button" data-v="i" class="${nk === "i" ? "on" : ""}">Income</button></span></label>
- <label>Amount ($)<input type="number" step="0.01" id="eA" value="${(x.cents / 100).toFixed(2)}"></label><label>Category<select id="eC">${catOptions(nk, nk === k ? catOf(k, x.cat).id : "otros")}</select></label><label>Detail <span class="muted small">(optional)</span><input id="eSub" list="eSubL" maxlength="60" placeholder="e.g. Kitchen supplies" value="${esc(subOf(x))}"><datalist id="eSubL"></datalist></label>
+ <label>Amount ($)<input type="number" step="0.01" id="eA" value="${(x.cents / 100).toFixed(2)}"></label><label>Category<select id="eC">${catOptions(nk, nk === k ? catOf(k, x.cat).id : "otros", true)}</select></label><label>Detail <span class="muted small">(optional)</span><input id="eSub" list="eSubL" maxlength="60" placeholder="e.g. Kitchen supplies" value="${esc(subOf(x))}"><datalist id="eSubL"></datalist></label>
  <label>${nk === "i" ? "From where" : "Where / to whom"}<input id="eM" value="${esc(x.merchant)}"></label><label>Date<input type="date" id="eD" value="${esc(x.date)}"></label><label>Account<select id="eAcc">${accOptions(accName(x.account))}</select></label><label>Note<input id="eN" value="${esc(x.note)}"></label></div>
  <div id="eSplit" class="esplit"></div><div id="eR"></div>
  <div class="row"><button class="btn main" id="eS" type="button">Save</button><button class="btn" id="eX" type="button">Close</button><button class="btn warn" id="eDel" type="button" style="margin-left:auto">Delete</button></div>`;
@@ -524,7 +525,7 @@ function splitEditor(grp) {
   const paint = () => {
     const l = left();
     $("#dlgBody").innerHTML = `<h2>Split ${esc(first.merchant || "this purchase")}</h2><p class="muted">${money(tot)} on ${esc(first.date)}. Put each part in its category; the parts must add up to ${money(tot)}.</p>
-    <div class="splitrows">${rows.map((r, i) => `<div class="srow" data-i="${i}"><select data-s="cat" aria-label="Category">${catOptions("g", r.cat)}</select><input data-s="sub" value="${esc(r.sub)}" placeholder="Detail (optional)" maxlength="60"><input data-s="amt" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(r.amt)}" placeholder="0.00" aria-label="Amount">${rows.length > 2 ? `<button type="button" class="srx" data-x="${i}" aria-label="Remove">×</button>` : ""}</div>`).join("")}</div>
+    <div class="splitrows">${rows.map((r, i) => `<div class="srow" data-i="${i}"><select data-s="cat" aria-label="Category">${catOptions("g", r.cat, true)}</select><input data-s="sub" value="${esc(r.sub)}" placeholder="Detail (optional)" maxlength="60"><input data-s="amt" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(r.amt)}" placeholder="0.00" aria-label="Amount"><button type="button" class="taxbtn" data-tax="${i}" title="Add Massachusetts sales tax (6.25%)">+ MA tax</button>${rows.length > 2 ? `<button type="button" class="srx" data-x="${i}" aria-label="Remove">×</button>` : ""}</div>`).join("")}</div>
     <button class="linkbtn" type="button" id="sAdd">＋ Add another category</button>
     <p class="splitleft ${l === 0 ? "ok" : "bad"}" id="splitLeft">${l === 0 ? "✓ Adds up to " + money(tot) : l > 0 ? money(l) + " still to assign" : money(-l) + " too much"}</p>
     <div class="row"><button class="btn main" id="sSave" type="button" ${l === 0 ? "" : "disabled"}>Save split</button><button class="btn" id="sBack" type="button">Back</button></div>`;
@@ -533,6 +534,7 @@ function splitEditor(grp) {
     body.onchange = e => { const r = e.target.closest(".srow"); if (r) rows[+r.dataset.i][e.target.dataset.s] = e.target.value };
     $("#sAdd").onclick = () => { const l = left(); rows.push({ cat: "otros", amt: l > 0 ? (l / 100).toFixed(2) : "", sub: "" }); paint() };
     body.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { rows.splice(+b.dataset.x, 1); paint() });
+    body.querySelectorAll("[data-tax]").forEach(b => b.onclick = () => { const r = rows[+b.dataset.tax], v = parseFloat(r.amt) || 0; if (!v) return; r.amt = (Math.round(v * 1.0625 * 100) / 100).toFixed(2); r.sub = r.sub || ""; paint(); toast(`${money(Math.round(v * 100))} + 6.25% MA tax = ${money(Math.round(v * 106.25))}`) });
     $("#sBack").onclick = () => { body.oninput = body.onchange = null; openEdit("g", first.id) };
     $("#sSave").onclick = async () => {
       const parts = rows.filter(r => Math.round((parseFloat(r.amt) || 0) * 100) > 0); if (left() !== 0 || !parts.length) return;
@@ -544,6 +546,24 @@ function splitEditor(grp) {
   };
   paint();
 }
+// "＋ New category…" in any category list: make it right there, under a main category.
+document.addEventListener("change", e => {
+  const sel = e.target; if (sel.tagName !== "SELECT" || sel.value !== "__new") return;
+  const prev = sel.dataset.prev || "otros"; sel.value = prev;
+  if (sel.nextElementSibling?.classList.contains("newcat")) return;
+  const box = document.createElement("div"); box.className = "newcat";
+  box.innerHTML = `<input class="ncName" placeholder="New category name, e.g. Bedding" maxlength="40"><select class="ncGrp" aria-label="Main category">${GROUPS.filter(g => g.id !== "other").map(g => `<option value="${g.id}">Under ${esc(g.name)}</option>`).join("")}<option value="">On its own</option></select><div class="ncBtns"><button type="button" class="btn main ncAdd">Add</button><button type="button" class="btn ncX">Cancel</button></div>`;
+  sel.after(box); box.querySelector(".ncName").focus();
+  box.querySelector(".ncX").onclick = () => box.remove();
+  box.querySelector(".ncAdd").onclick = () => {
+    const name = box.querySelector(".ncName").value.trim(); if (!name) { box.querySelector(".ncName").focus(); return }
+    let c = cats.g.find(c => c.name.toLowerCase() === name.toLowerCase());
+    if (!c) { const gid = box.querySelector(".ncGrp").value, g = GROUPS.find(g => g.id === gid); let id = name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cat"; while (cats.g.some(c => c.id === id)) id += "-2"; c = { id, name, hint: name.toLowerCase(), color: g ? g.color : "#94a3b8", ...(gid ? { group: gid } : {}) }; const i = cats.g.findIndex(x => x.id === "otros"); cats.g.splice(i < 0 ? cats.g.length : i, 0, c); saveCats(false) }
+    document.querySelectorAll("select").forEach(s => { if (s.querySelector('option[value="__new"]')) { const v = s === sel ? c.id : s.value; s.innerHTML = catOptions("g", v, true); s.value = v; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })) } });
+    box.remove(); toast(`Added "${name}"` + (c.group ? ` under ${GROUPS.find(g => g.id === c.group).name}` : ""));
+  };
+}, true);
+document.addEventListener("focusin", e => { if (e.target.tagName === "SELECT" && e.target.value !== "__new") e.target.dataset.prev = e.target.value });
 function gulp() { const g = $("#gulp"); if (!g) return; g.classList.remove("play"); void g.offsetWidth; g.classList.add("play") }
 let tt; function toast(t, undo) { $("#toastT").textContent = t; $("#toastB").hidden = !undo; $("#toast").classList.add("show"); $("#toastB").onclick = () => { undo && undo(); $("#toast").classList.remove("show") }; clearTimeout(tt); tt = setTimeout(() => $("#toast").classList.remove("show"), 6000) }
 $("#csv").onclick = async () => {
@@ -965,7 +985,7 @@ async function mergeIn(p) {
   const st = p.settings;
   if (st && String(st.updated || "") > String(settingsUpdated || "") && Array.isArray(st.categories) && Array.isArray(st.incomeCats)) {
     const ok = c => c && typeof c.id === "string" && typeof c.name === "string";
-    const conv = c => ({ id: c.id, name: c.name, hint: String(c.hint || ""), color: softColor(okColor(c.color)) });
+    const conv = c => ({ id: c.id, name: c.name, hint: String(c.hint || ""), color: softColor(okColor(c.color)), ...(c.group ? { group: String(c.group).slice(0, 20) } : {}) });
     cats.g = st.categories.filter(ok).map(conv); cats.i = st.incomeCats.filter(ok).map(conv);
     settingsUpdated = String(st.updated); await store.setMeta("settings", { categories: cats.g, incomeCats: cats.i, accounts, updated: settingsUpdated });
   }
