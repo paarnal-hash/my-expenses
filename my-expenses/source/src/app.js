@@ -68,7 +68,7 @@ function route() {
 }
 addEventListener("hashchange", route);
 const GROUPS = [
-  { id: "home", name: "Home", color: "#4da3ff", cats: ["vivienda", "servicios", "internet", "casa", "kitchen-utensils", "kitchen-supplies", "mudanza"] },
+  { id: "home", name: "Home", color: "#4da3ff", cats: ["vivienda", "servicios", "internet", "casa", "kitchen-utensils", "mudanza"] },
   { id: "food", name: "Food & drink", color: "#4cf0a6", cats: ["super", "restaurantes", "vino", "hallacas-2026"] },
   { id: "car", name: "Car & transport", color: "#a78bfa", cats: ["carro", "car-payment"] },
   { id: "mami", name: "Mami", color: "#fb923c", cats: ["mami"] },
@@ -1050,9 +1050,16 @@ $("#recvFile").onchange = async e => {
 };
 const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#8c8c7a";
 // Categories added for the family after launch: each is added once on every device, and stays deleted if someone deletes it.
-const CAT_ADDS = [{ k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }, { k: "g", id: "kitchen-utensils", name: "Kitchen Utensils", hint: "kitchen utensils, utensils, utensilios, utensilios de cocina, cookware, pots, pans, knives, spatula, cutting board, bakeware", color: "#4da3ff" }, { k: "g", id: "kitchen-supplies", name: "Kitchen Supplies", hint: "kitchen supplies, paper towels, dish soap, foil, aluminum foil, plastic wrap, ziploc, trash bags, sponges, napkins, dishwasher pods, suministros de cocina", color: "#4da3ff" }, { k: "g", id: "car-payment", name: "Car payment", hint: "car payment, car payments, car loan, auto loan, bmw payment, mini payment, bmw financial, bmwfs, mini financial, pago del carro, pago del auto", color: "#a78bfa" }, { k: "g", id: "rx", name: "Prescribed Medications", hint: "prescription, prescriptions, prescribed, rx, medication, medications, medicine, medicines, medicamentos, receta, cost plus drug", color: "#f472b6" }];
+const CAT_ADDS = [{ k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }, { k: "g", id: "kitchen-utensils", name: "Kitchen Utensils", hint: "kitchen utensils, kitchen supplies, utensils, utensilios, utensilios de cocina, suministros de cocina, cookware, pots, pans, knives, spatula, cutting board, bakeware", color: "#4da3ff" }, { k: "g", id: "car-payment", name: "Car payment", hint: "car payment, car payments, car loan, auto loan, bmw payment, mini payment, bmw financial, bmwfs, mini financial, pago del carro, pago del auto", color: "#a78bfa" }, { k: "g", id: "rx", name: "Prescribed Medications", hint: "prescription, prescriptions, prescribed, rx, medication, medications, medicine, medicines, medicamentos, receta, cost plus drug", color: "#f472b6" }];
 const CAT_RENAME = { vivienda: ["Housing (rent, mortgage, HOA)", "Rent & housing"], servicios: ["Utilities (power, water, gas)", "Utilities"], carro: ["Car & transport", "Gas, parking & tolls"] };
 async function renameCats() { const done = (await store.getMeta("catRen")) || 0; if (done >= 2) return; let ch = false; for (const [id, [from, to]] of Object.entries(CAT_RENAME)) { const c = cats.g.find(c => c.id === id); if (c && c.name === from && from !== to) { c.name = to; ch = true } } const car = cats.g.find(c => c.id === "carro"); if (car && /bmw payment/i.test(car.hint || "")) { car.hint = car.hint.replace(/bmw payment,?\s*/i, ""); ch = true } await store.setMeta("catRen", 2); if (ch) saveCats(true) }
+async function retireCats() {
+  if (await store.getMeta("retiredKS")) return; await store.setMeta("retiredKS", 1);
+  const i = cats.g.findIndex(c => c.id === "kitchen-supplies"); if (i < 0) return;
+  cats.g.splice(i, 1); if (!cats.g.some(c => c.id === "kitchen-utensils")) return saveCats(true);
+  const now = new Date().toISOString(), mv = [...allItems.values()].filter(x => !x.deleted && x.cat === "kitchen-supplies").map(x => ({ ...x, cat: "kitchen-utensils", updated: now }));
+  if (mv.length) { await store.putItems(mv); mv.forEach(x => allItems.set(x.id, x)) } saveCats(true);
+}
 async function addNewCats() { const done = (await store.getMeta("catAdded")) || []; let add = false; for (const c of CAT_ADDS) { if (done.includes(c.id)) continue; done.push(c.id); if (cats[c.k].some(x => x.id === c.id)) continue; const i = cats[c.k].findIndex(x => x.id === "otros"); cats[c.k].splice(i < 0 ? cats[c.k].length : i, 0, { id: c.id, name: c.name, hint: c.hint, color: c.color || "#fb923c" }); add = true } await store.setMeta("catAdded", done); if (add) saveCats(true) }
 function ensureCats() { let add = false; for (const k of ["g", "i"]) { const have = new Set(cats[k].map(c => c.id)); const used = new Set([...allItems.values()].filter(x => x.kind === k && !x.deleted).map(x => x.cat)); const miss = DEF[k].filter(c => !have.has(c.id) && used.has(c.id)); if (miss.length) { add = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } } if (add) saveCats(true) }
 async function mergeIn(p) {
@@ -1184,7 +1191,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length && (bd.v || 1) >= BUD_V) budget = bd }
     balances = (await store.getMeta("balances")) || {}; ledger = (await store.getMeta("ledger")) || {};
     { const iv = await store.getMeta("invest"); if (iv && Array.isArray(iv.items)) invest = iv }
-    ensureCats(); await addNewCats(); await renameCats();
+    ensureCats(); await addNewCats(); await renameCats(); await retireCats();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
   if (!me) showApp(false);
