@@ -83,7 +83,7 @@ const groupOf = (k, id) => { if (k !== "g") { const c = catOf(k, id); return { i
 const groupList = () => { const out = GROUPS.map(g => ({ ...g, cats: g.cats.filter(id => cats.g.some(c => c.id === id)).concat(cats.g.filter(c => c.group === g.id && !g.cats.includes(c.id)).map(c => c.id)) })).filter(g => g.cats.length); for (const c of cats.g) if (!GROUPS.some(g => g.cats.includes(c.id)) && !(c.group && GROUPS.some(g => g.id === c.group))) out.splice(out.length - 1, 0, { id: "c-" + c.id, name: c.name, color: c.color, cats: [c.id], solo: 1 }); return out };
 const subName = (g, c) => g.cats.length > 1 ? c.name : "";
 const chipName = (e, multi) => multi ? (["casa"].includes(e.cat) && subOf(e) ? subOf(e) : catOf("g", e.cat).name) : subOf(e);
-const catLabel = e => { const g = groupOf(e.kind, e.cat), c = catOf(e.kind, e.cat), d = typeof subOf === "function" ? subOf(e) : ""; return e.kind !== "g" ? c.name + (d ? " › " + d : "") : g.name + (d ? " › " + d : g.cats.length > 1 ? " › " + c.name : "") };
+const catLabel = e => { const g = groupOf(e.kind, e.cat), c = catOf(e.kind, e.cat), d = typeof subOf === "function" ? subOf(e) : ""; return e.kind !== "g" ? c.name + (d ? " › " + d : "") : g.cats.length > 1 ? g.name + " › " + c.name + (d && !d.toLowerCase().includes(c.name.toLowerCase()) ? " · " + d : "") : g.name + (d ? " › " + d : "") };
 const catOptions = (k, sel, withNew) => (withNew && k === "g" ? `<option value="__new">＋ New category…</option>` : "") + catOptions0(k, sel);
 const catOptions0 = (k, sel) => k !== "g" ? cats[k].map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("") : groupList().map(g => `<optgroup label="${esc(g.name)}">${g.cats.map(id => catOf("g", id)).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(g.cats.length > 1 ? c.name : g.name)}</option>`).join("")}</optgroup>`).join("");
 const grpFilterOpts = pre => groupList().filter(g => g.cats.length > 1).map(g => `<option value="${pre}grp~${g.id}">All of ${esc(g.name)}</option>`).join("");
@@ -93,7 +93,7 @@ const tap = (k, inner) => `<span class="tapn" data-list="${k}" role="button" tab
 function showList(k) {
   const L = LISTS[k]; if (!L) return; const items = L.items.slice().sort(byDate), gi = items.filter(e => e.kind === "i"), gg = items.filter(e => e.kind === "g");
   const tot = gi.length && gg.length ? `in ${money(sum(gi))} · out ${money(sum(gg))}` : money(sum(items));
-  $("#dlgBody").innerHTML = `<div class="row" style="margin:0;justify-content:space-between;align-items:flex-start"><h2 style="margin:0">${esc(L.title)}</h2><button class="btn" id="lX" type="button">Close</button></div><p class="muted" style="margin:4px 0 8px">${items.length} ${items.length === 1 ? "entry" : "entries"} · <b style="color:var(--ink)">${tot}</b></p><ul class="list" id="lList">${items.slice(0, 400).map(row).join("") || '<li class="empty">Nothing here.</li>'}${items.length > 400 ? `<li class="empty">Showing 400 of ${items.length}.</li>` : ""}</ul>`;
+  $("#dlgBody").innerHTML = `<div class="row" style="margin:0;justify-content:space-between;align-items:flex-start"><h2 style="margin:0">${esc(L.title)}</h2><button class="btn" id="lX" type="button">Close</button></div><p class="muted" style="margin:4px 0 8px">${items.length} ${items.length === 1 ? "entry" : "entries"} · <b style="color:var(--ink)">${tot}</b></p><ul class="list" id="lList">${joinSplits(items).slice(0, 400).map(row).join("") || '<li class="empty">Nothing here.</li>'}${items.length > 400 ? `<li class="empty">Showing 400 of ${items.length}.</li>` : ""}</ul>`;
   $("#lX").onclick = () => $("#dlg").close();
   $("#lList").onclick = e => { const li = e.target.closest("li[data-id]"); if (li) openEdit(li.dataset.k, li.dataset.id) };
   if (!$("#dlg").open) $("#dlg").showModal();
@@ -117,7 +117,22 @@ const niceSub = t => t.replace(/[-_]/g, m => m).split(/\s+/).map((w, i) => i ===
 function subOf(e) { if (e.sub) return e.sub; if (e.cat === "mami" && e.kind === "g") { const m = mamiSub(e); return m === "Other" ? "" : m }
   if (!e.sfCat) return ""; const p = e.sfCat.split(":").map(x => x.trim()).filter(Boolean); if (p.length < 2) return ""; return niceSub(p[p.length - 1].replace(/^Mami('s)?\s+/i, "")) }
 const subs = cat => { const m = new Map(); for (const e of allItems.values()) if (!e.deleted && e.cat === cat) { const s = subOf(e); if (s) m.set(s.toLowerCase(), s) } return [...m.values()].sort() };
+// Parts of a split purchase shown together: one line with the total and each part underneath.
+function joinSplits(list) {
+  const by = {}; for (const e of list) if (e.grp && e.kind === "g") (by[e.grp] ||= []).push(e);
+  const done = new Set(), out = [];
+  for (const e of list) {
+    if (!(e.grp && e.kind === "g")) { out.push(e); continue }
+    if (done.has(e.grp)) continue; done.add(e.grp);
+    const all = [...allItems.values()].filter(x => !x.deleted && x.grp === e.grp), mine = by[e.grp];
+    if (all.length < 2 || mine.length < all.length) { out.push(...mine.filter(x => x === e)); done.delete(e.grp); continue }
+    out.push({ ...all[0], parts: all.sort((a, b) => b.cents - a.cents), cents: all.reduce((a, x) => a + x.cents, 0) });
+  }
+  return out;
+}
 function row(e) {
+  if (e.parts) { const [, m, d] = e.date.split("-");
+    return `<li data-id="${esc(e.parts[0].id)}" data-k="g" class="splitrow"><span class="dot" style="background:${esc(groupOf("g", e.parts[0].cat).color)}"></span><span class="t"><b>${esc(e.merchant || "Split purchase")}</b><span class="muted"><span class="splitb">split ${e.parts.length}</span> · ${MES[+m - 1]} ${+d}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span><span class="parts">${e.parts.map(p => `<span><i style="background:${esc(groupOf("g", p.cat).color)}"></i>${esc(catLabel(p).replace(/^[^›]*› /, groupOf("g", p.cat).cats.length > 1 ? "" : "$&"))}<b>${money(p.cents)}</b></span>`).join("")}</span></span><span class="amt">${money(e.cents)}</span></li>` }
   const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i", sub = subOf(e);
   return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))}${e.grp && !inc ? ` <span class="splitb">split</span>` : ""}${e.pending ? ` <span class="pendb">processing</span>` : ""} · ${MES[+m - 1]} ${+d}${e.note && e.note !== accName(e.account) && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
 }
@@ -206,7 +221,7 @@ function render() {
   $("#sOut").textContent = money(out); $("#sOutL").textContent = "spent " + (year === cy ? "this year" : "in " + year);
   $("#sIn").textContent = money(inn); $("#sInL").textContent = "came in " + (year === cy ? "this year" : "in " + year);
   { const mm = mmCash(), ex = expectedBal("Fidelity Cash Management"); $("#sNet").textContent = mm ? money(ex ? ex.cents : mm.cents) : "–"; $("#sNet").dataset.list = reg("Fidelity Cash Management · " + year, [...G, ...I].filter(e => accName(e.account) === "Fidelity Cash Management")); $("#sNet").classList.add("tapn"); $("#sNetL").textContent = "Cash in Fidelity money market" + (mm ? (ex ? ` · now (last posted ${money(mm.cents)} ${fmtAsOf(mm.asOf).replace(/ update$/, "")})` : " · " + fmtAsOf(mm.asOf)) : ""); $("#sNetW").className = "pos" }
-  $("#recent").innerHTML = [...G, ...I].sort(byDate).slice(0, 6).map(row).join("") || `<li class="empty">Nothing here yet. Add your first one above!</li>`;
+  $("#recent").innerHTML = joinSplits([...G, ...I].sort(byDate)).slice(0, 6).map(row).join("") || `<li class="empty">Nothing here yet. Add your first one above!</li>`;
   renderMonthPie();
   let yh = ""; for (let y = cy; y >= cy - 6; y--) yh += `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`; $("#yearSel").innerHTML = yh;
   $("#rTitle").textContent = "Your " + year; $("#rIn").innerHTML = tap(reg("Came in · " + year, I), money(inn)); $("#rOut").innerHTML = tap(reg("Went out · " + year, G), money(out)); $("#rNet").innerHTML = tap(reg("Everything · " + year, [...G, ...I]), money(net)); $("#rNet").className = net >= 0 ? "inc" : "";
@@ -228,7 +243,7 @@ function render() {
   $("#accList").innerHTML = allAccounts().filter(a => !cnt[a]).map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
   const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
   $("#lTotal").textContent = `${list.length} entries · ` + (fKind === "g" ? "expenses " + money(sum(lg)) : fKind === "i" ? "income " + money(sum(li)) : `in ${money(sum(li))} · out ${money(sum(lg))}`);
-  $("#all").innerHTML = (list.slice(0, 500).map(row).join("") + (list.length > 500 ? `<li class="empty">Showing 500 of ${list.length}. Use the filters to see the rest.</li>` : "")) || `<li class="empty">No entries match that filter.</li>`;
+  $("#all").innerHTML = (joinSplits(list).slice(0, 500).map(row).join("") + (list.length > 500 ? `<li class="empty">Showing 500 of ${list.length}. Use the filters to see the rest.</li>` : "")) || `<li class="empty">No entries match that filter.</li>`;
   for (const k of ["g", "i"]) {
     const used = {}; data[k].forEach(e => used[e.cat] = 1);
     $("#catList-" + k).innerHTML = cats[k].map((c, i) => `<div class="cr" data-i="${i}" data-k="${k}"><button class="sw" type="button" data-act="color" style="background:${esc(c.color)}" aria-label="Change color"></button><input data-f="name" value="${esc(c.name)}" aria-label="Name"><input class="hint" data-f="hint" value="${esc(c.hint)}" placeholder="Hints: words or places" aria-label="Hints">${c.id === "otros" || used[c.id] ? "<span></span>" : '<button class="btn warn" type="button" data-act="del">Delete</button>'}</div>`).join("");
