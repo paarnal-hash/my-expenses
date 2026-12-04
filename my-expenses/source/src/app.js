@@ -32,7 +32,7 @@ const DEF = {
     ["vivienda", "Housing (rent, mortgage, HOA)", "rent, Avalon, mortgage, HOA, deposit, renta, hipoteca"], ["casa", "Home & repairs", "Home Depot, furniture, cleaning, kitchen, plumber, repair, muebles"],
     ["servicios", "Utilities (power, water, gas)", "Eversource, National Grid, electric, electricity, water bill, gas bill, luz, agua"], ["internet", "Internet, phone & TV", "Verizon, Comcast, Xfinity, AT&T, cell phone, cable, celular"],
     ["super", "Groceries", "Whole Foods, Trader Joe's, Market Basket, Wegmans, Costco, groceries, bakery, coffee beans, chocolate, supermercado"], ["vino", "Wine & spirits", "wine, scotch, whisky, liquor, Total Wine, vino"],
-    ["restaurantes", "Restaurants & coffee", "restaurant, Cava, ice cream, fast food, bar, lunch, dinner, Starbucks, coffee, restaurante, cena"], ["carro", "Gas & parking", "gas, gasoline, fuel, parking, toll, car wash, Uber, Lyft, registration, gasolina"],
+    ["restaurantes", "Restaurants & coffee", "restaurant, Cava, ice cream, fast food, bar, lunch, dinner, Starbucks, coffee, restaurante, cena"], ["carro", "Car wash, rides & other", "car wash, Uber, Lyft, taxi, car rental, car service, oil change, registration, lavado"],
     ["salud", "Health", "doctor, CVS, Walgreens, pharmacy, medicine, vitamins, glasses, therapy, farmacia"], ["personal", "Personal care", "hair salon, haircut, hair color, perfume, cream, peluquería"],
     ["compras", "Clothes & shopping", "clothes, shoes, Amazon, Target, electronics, ropa, zapatos"], ["regalos", "Gifts for others", "gift, birthday, Christmas, regalo, cumpleaños"],
     ["mami", "Mami", "Mami's insurance, Mami's pharmacy, gifts for Mami"], ["viajes", "Travel", "flight, airfare, hotel, rental car, travel food, vuelo, viaje"],
@@ -71,7 +71,7 @@ addEventListener("hashchange", route);
 const GROUPS = [
   { id: "home", name: "Home", color: "#4da3ff", cats: ["vivienda", "servicios", "internet", "casa", "kitchen-utensils", "mudanza"] },
   { id: "food", name: "Food & drink", color: "#4cf0a6", cats: ["super", "restaurantes", "vino", "hallacas-2026"] },
-  { id: "car", name: "Car & transport", color: "#a78bfa", cats: ["carro", "car-payment", "tolls"] },
+  { id: "car", name: "Car & transport", color: "#a78bfa", cats: ["fuel", "parking", "tolls", "car-payment", "carro"] },
   { id: "mami", name: "Mami", color: "#fb923c", cats: ["mami"] },
   { id: "health", name: "Health & personal care", color: "#f472b6", cats: ["salud", "rx", "personal"] },
   { id: "shop", name: "Shopping & gifts", color: "#67e8f9", cats: ["compras", "regalos"] },
@@ -710,7 +710,7 @@ function csvGuess(row, isCard, learned) {
     return "i:otros";
   }
   const k = mkey(row.desc); if (learned[k]) return "g:" + learned[k];
-  const BUILTIN = [[/cost plus drug|prescription|\brx\b|pharmacy rx/, "rx"], [/bmw ?(bank|financial|fs)|bmwfs|mini financial|auto loan|car loan/, "car-payment"], [/e-?z ?pass|\btolls?\b|fastrak|sunpass|mass ?dot toll/, "tolls"], [/shell|speedway|mobil|sunoco|exxon|citgo|gulf|chevron|\bbp\b|marathon|costco gas|fuel|e-?z ?pass|fast ?lane|parking|uber|lyft/, "carro"], [/cvs|walgreens|rite aid|pharmacy|cost plus drug|optum|doctor|medical|clinic|dental/, "salud"], [/whole ?f|trader joe|market basket|wegmans|hannaford|stop ?& ?shop|star market|aldi|publix|costco whse|wilson farm/, "super"], [/netflix|spotify|hulu|disney|youtube|google one|icloud|apple\.com|prime video|openai|claude|chatgpt/, "suscripciones"], [/restaurant|cafe|coffee|starbucks|dunkin|pizza|grill|bar\b|kitchen|taqueria|sushi|burger|eataly/, "restaurantes"], [/total wine|liquor|wine|spirits/, "vino"], [/eversource|national grid|ngrid|water|conservice/, "servicios"], [/verizon|comcast|xfinity|at&t|t-mobile/, "internet"], [/udemy|coursera|course|school|tuition/, "educacion"]];
+  const BUILTIN = [[/cost plus drug|prescription|\brx\b|pharmacy rx/, "rx"], [/bmw ?(bank|financial|fs)|bmwfs|mini financial|auto loan|car loan/, "car-payment"], [/e-?z ?pass|\btolls?\b|fastrak|sunpass|mass ?dot toll/, "tolls"], [/speedway|shell|mobil|sunoco|exxon|citgo|gulf|chevron|\bbp\b|marathon|costco gas|7-eleven|wawa|irving|fuel|gasoline/, "fuel"], [/parking|\bprk\b|garage|pspt|laz parking|spothero|parkmobile/, "parking"], [/fast ?lane|uber|lyft|car wash|hertz|avis|enterprise rent/, "carro"], [/cvs|walgreens|rite aid|pharmacy|cost plus drug|optum|doctor|medical|clinic|dental/, "salud"], [/whole ?f|trader joe|market basket|wegmans|hannaford|stop ?& ?shop|star market|aldi|publix|costco whse|wilson farm/, "super"], [/netflix|spotify|hulu|disney|youtube|google one|icloud|apple\.com|prime video|openai|claude|chatgpt/, "suscripciones"], [/restaurant|cafe|coffee|starbucks|dunkin|pizza|grill|bar\b|kitchen|taqueria|sushi|burger|eataly/, "restaurantes"], [/total wine|liquor|wine|spirits/, "vino"], [/eversource|national grid|ngrid|water|conservice/, "servicios"], [/verizon|comcast|xfinity|at&t|t-mobile/, "internet"], [/udemy|coursera|course|school|tuition/, "educacion"]];
   for (const [re, c] of BUILTIN) if (re.test(d) && cats.g.some(x => x.id === c)) return "g:" + c;
   const c = cats.g.find(c => c.id !== "otros" && [c.name, ...(c.hint || "").split(",")].some(h => { h = h.trim().toLowerCase(); return h.length > 2 && new RegExp("\\b" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(d) }));
   return "g:" + (c ? c.id : "otros");
@@ -1099,9 +1099,23 @@ $("#recvFile").onchange = async e => {
 };
 const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#8c8c7a";
 // Categories added for the family after launch: each is added once on every device, and stays deleted if someone deletes it.
-const CAT_ADDS = [{ k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }, { k: "g", id: "kitchen-utensils", name: "Kitchen Utensils", hint: "kitchen utensils, utensils, utensilios, utensilios de cocina, cookware, pots, pans, knives, spatula, cutting board, bakeware", color: "#4da3ff" }, { k: "g", id: "tolls", name: "Tolls", hint: "tolls, toll, e-zpass, ezpass, e zpass, fastrak, sunpass, peaje, peajes", color: "#a78bfa" }, { k: "g", id: "car-payment", name: "Car payment", hint: "car payment, car payments, car loan, auto loan, bmw payment, mini payment, bmw financial, bmwfs, mini financial, pago del carro, pago del auto", color: "#a78bfa" }, { k: "g", id: "rx", name: "Prescribed Medications", hint: "prescription, prescriptions, prescribed, rx, medication, medications, medicine, medicines, medicamentos, receta, cost plus drug", color: "#f472b6" }];
+const CAT_ADDS = [{ k: "g", id: "fuel", name: "Fuel", hint: "fuel, gas, gasoline, gas station, gasolina, Speedway, Shell, Exxon, Mobil, Sunoco, Costco gas", color: "#a78bfa" }, { k: "g", id: "parking", name: "Parking", hint: "parking, garage, parking meter, meter, estacionamiento, parqueo, ParkMobile, SpotHero, Passport parking", color: "#a78bfa" }, { k: "g", id: "hallacas-2026", name: "Hallacas 2026", hint: "hallacas, hallaca, hojas de plátano, banana leaves, harina pan, onoto, pabilo" }, { k: "g", id: "kitchen-utensils", name: "Kitchen Utensils", hint: "kitchen utensils, utensils, utensilios, utensilios de cocina, cookware, pots, pans, knives, spatula, cutting board, bakeware", color: "#4da3ff" }, { k: "g", id: "tolls", name: "Tolls", hint: "tolls, toll, e-zpass, ezpass, e zpass, fastrak, sunpass, peaje, peajes", color: "#a78bfa" }, { k: "g", id: "car-payment", name: "Car payment", hint: "car payment, car payments, car loan, auto loan, bmw payment, mini payment, bmw financial, bmwfs, mini financial, pago del carro, pago del auto", color: "#a78bfa" }, { k: "g", id: "rx", name: "Prescribed Medications", hint: "prescription, prescriptions, prescribed, rx, medication, medications, medicine, medicines, medicamentos, receta, cost plus drug", color: "#f472b6" }];
 const CAT_RENAME = { vivienda: ["Housing (rent, mortgage, HOA)", "Rent & housing"], servicios: ["Utilities (power, water, gas)", "Utilities"], carro: ["Gas, parking & tolls", "Gas & parking"] };
 async function renameCats() { const done = (await store.getMeta("catRen")) || 0; if (done >= 3) return; let ch = false; for (const [id, [from, to]] of Object.entries(CAT_RENAME)) { const c = cats.g.find(c => c.id === id); if (c && c.name === from && from !== to) { c.name = to; ch = true } } { const c0 = cats.g.find(c => c.id === "carro"); if (c0 && c0.name === "Car & transport") { c0.name = "Gas & parking"; ch = true } } const car = cats.g.find(c => c.id === "carro"); if (car && /bmw payment/i.test(car.hint || "")) { car.hint = car.hint.replace(/bmw payment,?\s*/i, ""); ch = true } await store.setMeta("catRen", 3); if (ch) saveCats(true) }
+// Dec 2026: Fuel and Parking became their own subcategories of Car & transport; "Gas & parking" keeps the rest (car wash, rides, rentals).
+const FUEL_RE = /speedway|shell|mobil|sunoco|exxon|citgo|gulf|chevron|\bbp\b|marathon|costco gas|7-eleven|wawa|irving|fuel|gasoline/i, PARK_RE = /park|\bprk\b|garage|pspt|prudential|laz |meter|storrow|spothero|city of somerville|fine arts|mass general brigham/i;
+async function splitCarCats() {
+  if (await store.getMeta("carSplit")) return; await store.setMeta("carSplit", 1);
+  for (const c of CAT_ADDS.filter(c => c.id === "fuel" || c.id === "parking")) { let x = cats.g.find(y => y.id === c.id); if (!x) { const i = cats.g.findIndex(y => y.id === "otros"); cats.g.splice(i < 0 ? cats.g.length : i, 0, x = { id: c.id, name: c.name, hint: c.hint, color: c.color }) } else { x.name = c.name; x.hint = c.hint } x.group = "car" }
+  const car = cats.g.find(c => c.id === "carro"); if (car) { car.name = "Car wash, rides & other"; car.hint = DEF.g.find(c => c.id === "carro")?.hint || car.hint }
+  const to = x => { const m = `${x.merchant || ""} ${x.note || ""}`; return FUEL_RE.test(m) ? "fuel" : PARK_RE.test(m) ? "parking" : null };
+  const now = new Date().toISOString(), mv = [];
+  for (const x of allItems.values()) { if (x.deleted) continue; const t = to(x); if (!t) continue; let ch = false; const y = { ...x };
+    if (y.cat === "carro" && !y.splits) { y.cat = t; ch = true }
+    if (y.splits) { y.splits = y.splits.map(s => s.cat === "carro" ? (ch = true, { ...s, cat: t }) : s); if (ch) y.cat = y.splits.reduce((a, b) => b.cents > a.cents ? b : a).cat }
+    if (ch) { y.updated = now; mv.push(y) } }
+  if (mv.length) { await store.putItems(mv); mv.forEach(x => allItems.set(x.id, x)) } saveCats(true);
+}
 async function retireCats() {
   if (await store.getMeta("retiredKS")) return; await store.setMeta("retiredKS", 1);
   const i = cats.g.findIndex(c => c.id === "kitchen-supplies"); if (i < 0) return;
@@ -1244,7 +1258,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length && (bd.v || 1) >= BUD_V) budget = bd }
     balances = (await store.getMeta("balances")) || {}; ledger = (await store.getMeta("ledger")) || {};
     { const iv = await store.getMeta("invest"); if (iv && Array.isArray(iv.items)) invest = iv }
-    ensureCats(); await addNewCats(); await renameCats(); await retireCats(); await fixUtensilHint(); await mergeAllGroups();
+    ensureCats(); await addNewCats(); await renameCats(); await retireCats(); await fixUtensilHint(); await splitCarCats(); await mergeAllGroups();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
   if (!me) showApp(false);
