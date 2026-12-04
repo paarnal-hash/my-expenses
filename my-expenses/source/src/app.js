@@ -116,9 +116,14 @@ const KEEP_CAP = /^(Ollie|Avalon|Mami|Pete|Ana|Costco|Nest|Amazon|Boston|BOS|MA|
 const niceSub = t => t.replace(/[-_]/g, m => m).split(/\s+/).map((w, i) => i === 0 || KEEP_CAP.test(w) || /[A-Z].*[A-Z]/.test(w) ? w : w.toLowerCase()).join(" ");
 function subOf(e) { if (e.sub) return e.sub; if (e.cat === "mami" && e.kind === "g") { const m = mamiSub(e); return m === "Other" ? "" : m }
   if (!e.sfCat) return ""; const p = e.sfCat.split(":").map(x => x.trim()).filter(Boolean); if (p.length < 2) return ""; return niceSub(p[p.length - 1].replace(/^Mami('s)?\s+/i, "")) }
-const subs = cat => { const m = new Map(); for (const e of allItems.values()) if (!e.deleted && e.cat === cat) { const s = subOf(e); if (s) m.set(s.toLowerCase(), s) } return [...m.values()].sort() };
+const subs = cat => { const m = new Map(); for (const e of [...allItems.values()].flatMap(parts)) if (!e.deleted && e.cat === cat) { const s = subOf(e); if (s) m.set(s.toLowerCase(), s) } return [...m.values()].sort() };
+// A split purchase is ONE transaction with split lines: { cents: total, splits: [{ cat, sub, cents }] }.
+// For category totals (pie, budget, bars, filters) it counts as its lines; lists show it as one line.
+const parts = x => Array.isArray(x.splits) && x.splits.length > 1 ? x.splits.map((s, i) => ({ ...x, id: x.id + "#" + i, _p: x.id, _i: i, cat: s.cat, sub: s.sub || "", cents: s.cents, splits: undefined })) : [x];
+const baseId = id => String(id).split("#")[0];
 // Parts of a split purchase shown together: one line with the total and each part underneath.
 function joinSplits(list) {
+  { const seen = new Set(), out0 = []; for (const e of list) { if (!e._p) { out0.push(e); continue } if (seen.has(e._p)) continue; const n = list.filter(y => y._p === e._p).length, x = allItems.get(e._p); if (!x || n < x.splits.length) { out0.push(e); continue } seen.add(e._p); out0.push({ ...x, parts: parts(x).sort((a, b) => b.cents - a.cents) }) } list = out0 }
   const by = {}; for (const e of list) if (e.grp && e.kind === "g") (by[e.grp] ||= []).push(e);
   const done = new Set(), out = [];
   for (const e of list) {
@@ -132,9 +137,9 @@ function joinSplits(list) {
 }
 function row(e) {
   if (e.parts) { const [, m, d] = e.date.split("-");
-    return `<li data-id="${esc(e.parts[0].id)}" data-k="g" class="splitrow"><span class="dot" style="background:${esc(groupOf("g", e.parts[0].cat).color)}"></span><span class="t"><b>${esc(e.merchant || "Split purchase")}</b><span class="muted"><span class="splitb">split ${e.parts.length}</span> · ${MES[+m - 1]} ${+d}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span><span class="parts">${e.parts.map(p => `<span><i style="background:${esc(groupOf("g", p.cat).color)}"></i>${esc(catLabel(p).replace(/^[^›]*› /, groupOf("g", p.cat).cats.length > 1 ? "" : "$&"))}<b>${money(p.cents)}</b></span>`).join("")}</span></span><span class="amt">${money(e.cents)}</span></li>` }
+    return `<li data-id="${esc(e.parts[0]._p || e.parts[0].id)}" data-k="g" class="splitrow"><span class="dot" style="background:${esc(groupOf("g", e.parts[0].cat).color)}"></span><span class="t"><b>${esc(e.merchant || "Split purchase")}</b><span class="muted"><span class="splitb">split ${e.parts.length}</span> · ${MES[+m - 1]} ${+d}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span><span class="parts">${e.parts.map(p => `<span><i style="background:${esc(groupOf("g", p.cat).color)}"></i>${esc(catLabel(p).replace(/^[^›]*› /, groupOf("g", p.cat).cats.length > 1 ? "" : "$&"))}<b>${money(p.cents)}</b></span>`).join("")}</span></span><span class="amt">${money(e.cents)}</span></li>` }
   const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i", sub = subOf(e);
-  return `<li data-id="${esc(e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))}${e.grp && !inc ? ` <span class="splitb">split</span>` : ""}${e.pending ? ` <span class="pendb">processing</span>` : ""} · ${MES[+m - 1]} ${+d}${e.note && e.note !== accName(e.account) && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+  return `<li data-id="${esc(e._p || e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))}${(e.grp || e._p) && !inc ? ` <span class="splitb">split</span>` : ""}${e.pending ? ` <span class="pendb">processing</span>` : ""} · ${MES[+m - 1]} ${+d}${e.note && e.note !== accName(e.account) && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
 }
 function gbars(list, label) {
   const by = {}; list.forEach(e => { const g = groupOf("g", e.cat); (by[g.id] ||= { g, t: 0, ents: [], sub: {} }); by[g.id].t += e.cents; by[g.id].ents.push(e); const sn = chipName(e, g.cats.length > 1); if (sn) by[g.id].sub[sn] = (by[g.id].sub[sn] || 0) + e.cents });
@@ -350,6 +355,7 @@ function receiptItems(text) {
 
 /* ---------- review & save ---------- */
 function showReview(items, receipt) { pending = items.map(i => ({ account: lastAcc, ...i })); pendingReceipt = receipt || null; drawReview(); setTimeout(() => $("#review").scrollIntoView({ behavior: "smooth", block: "start" }), 60) }
+function splitSumText(grp) { const g = pending.filter(q => q.grp === grp), t = g.reduce((a, q) => a + (+q.amount || 0), 0), tot = g[0]?.splitTotal; return `Split into ${g.length} categories · together ${money(Math.round(t * 100))}${tot ? (Math.abs(t - tot) < .005 ? " ✓ matches the original" : ` · the charge was ${money(Math.round(tot * 100))}, ${t < tot ? money(Math.round((tot - t) * 100)) + " still to assign" : money(Math.round((t - tot) * 100)) + " too much"}`) : ""}` }
 function drawReview() {
   if (!pending.length) { $("#review").innerHTML = ""; return }
   $("#review").innerHTML = `<p style="margin:16px 0 0;font-weight:800">Does this look right? You can change anything.</p>` +
@@ -359,11 +365,11 @@ function drawReview() {
  <label>Amount ($)<input type="number" inputmode="decimal" step="0.01" min="0" data-f="amount" value="${esc(p.amount)}"></label>
  <label>Category<select data-f="cat">${catOptions(p.kind, p.cat, true)}</select></label>${p.kind === "g" ? `<label>Detail <span class="muted small">(optional)</span><input data-f="sub" value="${esc(p.sub || "")}" placeholder="e.g. Pillows"></label>` : ""}<label>${p.kind === "i" ? "From where / from whom" : "Where / to whom"}<input data-f="merchant" value="${esc(p.merchant)}"></label>
  <label>Date<input type="date" data-f="date" value="${esc(p.date)}"></label><label>Account<select data-f="account">${accOptions(p.account ?? lastAcc)}</select></label><label>Note<input data-f="note" value="${esc(p.note)}" placeholder="Optional"></label>
- ${(() => { const d = dupOf(p); return d ? `<p class="duphint full">Already in Spendo? <b>${esc(d.merchant || catOf(d.kind, d.cat).name)} ${money(Math.abs(d.cents))}</b> on ${esc(d.date)}${d.account ? " · " + esc(accName(d.account)) : ""}${d.by ? " · added by " + esc(d.by) : ""}. <button class="linkbtn" type="button" data-rm="${i}">Don't add this one</button></p>` : "" })()}<div class="full itemlinks">${p.kind === "g" ? `<button class="linkbtn" type="button" data-split="${i}">＋ Split into another category</button>` : ""}${pending.length > 1 ? `<button class="linkbtn" type="button" data-rm="${i}" style="color:var(--warn)">Remove this one</button>` : ""}</div>${p.grp && pending[i + 1]?.grp !== p.grp ? (() => { const g = pending.filter(q => q.grp === p.grp), t = g.reduce((a, q) => a + (+q.amount || 0), 0); return `<p class="splitsum full">Split into ${g.length} categories · together ${money(Math.round(t * 100))}${p.splitTotal ? (Math.abs(t - p.splitTotal) < .005 ? " ✓ matches the original" : ` · the charge was ${money(Math.round(p.splitTotal * 100))}, ${t < p.splitTotal ? money(Math.round((p.splitTotal - t) * 100)) + " still to assign" : money(Math.round((t - p.splitTotal) * 100)) + " too much"}`) : ""}</p>` })() : ""}</div>`).join("") +
+ ${(() => { const d = dupOf(p); return d ? `<p class="duphint full">Already in Spendo? <b>${esc(d.merchant || catOf(d.kind, d.cat).name)} ${money(Math.abs(d.cents))}</b> on ${esc(d.date)}${d.account ? " · " + esc(accName(d.account)) : ""}${d.by ? " · added by " + esc(d.by) : ""}. <button class="linkbtn" type="button" data-rm="${i}">Don't add this one</button></p>` : "" })()}<div class="full itemlinks">${p.kind === "g" ? `<button class="linkbtn" type="button" data-split="${i}">＋ Split into another category</button>` : ""}${pending.length > 1 ? `<button class="linkbtn" type="button" data-rm="${i}" style="color:var(--warn)">Remove this one</button>` : ""}</div>${p.grp && pending[i + 1]?.grp !== p.grp ? `<p class="splitsum full" data-g="${esc(p.grp)}">${splitSumText(p.grp)}</p>` : ""}</div>`).join("") +
     `<div class="row savebar"><button class="btn main" id="saveAll" type="button">Save${pending.length > 1 ? " all " + pending.length : ""}</button><button class="btn" id="cancel" type="button">Cancel</button></div>`;
 }
 $("#review").addEventListener("input", e => { const it = e.target.closest(".item"); if (!it || !e.target.dataset.f) return; const p = pending[+it.dataset.i]; const f = e.target.dataset.f; p[f] = f === "amount" ? parseFloat(e.target.value) || 0 : e.target.value; if (p.grp && ["merchant", "date", "account"].includes(f)) pending.forEach(q => { if (q.grp === p.grp) q[f] = p[f] }) });
-$("#review").addEventListener("change", e => { const it = e.target.closest(".item"); if (it && e.target.dataset.f && pending[+it.dataset.i]?.grp) drawReview() });
+$("#review").addEventListener("input", e => { const it = e.target.closest(".item"); const p = it && pending[+it.dataset.i]; if (p?.grp) document.querySelectorAll(`#review .splitsum[data-g="${CSS.escape(p.grp)}"]`).forEach(el => el.textContent = splitSumText(p.grp)) });
 $("#review").addEventListener("click", async e => {
   const sg = e.target.closest("[data-kind]");
   if (sg && e.target.dataset.v) { const p = pending[+sg.dataset.kind]; if (p.kind !== e.target.dataset.v) { p.kind = e.target.dataset.v; p.cat = "otros" } drawReview(); return }
@@ -375,7 +381,10 @@ $("#review").addEventListener("click", async e => {
     e.target.disabled = true; let receiptId = null;
     if (pendingReceipt && ok.some(p => p.kind === "g")) { try { receiptId = "r" + newId(); await store.putReceipt(receiptId, pendingReceipt) } catch (err) { console.warn(err) } }
     let n = 0;
-    for (const p of ok) { await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto", ...(p.grp && p.kind === "g" ? { grp: p.grp } : {}), ...(p.sub && p.kind === "g" ? { sub: String(p.sub).trim() } : {}) }); n++ }
+    { const groups = {}; for (const p of ok) if (p.grp && p.kind === "g") (groups[p.grp] ||= []).push(p);
+      for (const [g, ps] of Object.entries(groups)) if (ps.length > 1) { const first = ps[0], tot = ps.reduce((a, q) => a + Math.round(q.amount * 100), 0); const big = ps.slice().sort((a, b) => b.amount - a.amount)[0]; first._splits = ps.map(q => ({ cat: q.cat, cents: Math.round(q.amount * 100), ...(q.sub ? { sub: String(q.sub).trim() } : {}) })); first._tot = tot; first._cat = big.cat; ps.slice(1).forEach(q => q._skip = 1) } }
+    for (const p of ok) { if (p._skip) continue; if (p._splits) { await saveItem("g", { cents: p._tot, merchant: p.merchant.trim(), cat: p._cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: receiptId, src: p.src || "texto", splits: p._splits }); n++; continue }
+      await saveItem(p.kind, { cents: Math.round(p.amount * 100), merchant: p.merchant.trim(), cat: p.cat, date: p.date || todayStr(), note: (p.note || "").trim(), account: p.account || "", receipt: p.kind === "g" ? receiptId : null, src: p.src || "texto", ...(p.sub && p.kind === "g" ? { sub: String(p.sub).trim() } : {}) }); n++ }
     const la = ok[ok.length - 1].account || ""; if (la !== lastAcc) { lastAcc = la; store.setMeta("lastAcc", la).catch(() => { }) }
     pending = []; pendingReceipt = null; receiptLines = []; drawReview(); $("#txt").value = ""; status(n > 1 ? `Rawr! Saved ${n} entries.` : "Rawr! Saved."); syncNow(true); gulp(); setTimeout(() => status(""), 3500);
   }
@@ -394,7 +403,7 @@ async function removeItem(k, id) {
 function rebuild() { setTimeout(() => { try { paintCsvNote() } catch { } }, 0);
   const g = [], i = [];
   const cap = [];
-  for (const x of allItems.values()) if (!x.deleted && x.y === year) (x.kind === "i" ? (CAPITAL.has(x.cat) ? cap : i) : g).push(x);
+  for (const x of allItems.values()) if (!x.deleted && x.y === year) (x.kind === "i" ? (CAPITAL.has(x.cat) ? cap : i) : g).push(...parts(x));
   data.g = g.sort(byDate); data.i = i.sort(byDate); data.cap = cap.sort(byDate); render();
 }
 
@@ -534,7 +543,8 @@ $("#pMonth").addEventListener("change", e => { pieMonth = e.target.value; render
 $("#yearSel").addEventListener("change", e => { year = +e.target.value; rebuild() });
 $("#vYear").addEventListener("change", e => { year = +e.target.value; rebuild() });
 function openEdit(k, id) {
-  const x = data[k].find(e => e.id === id) || (allItems.get(id) && !allItems.get(id).deleted ? allItems.get(id) : null); if (!x) return; let nk = k;
+  id = baseId(id);
+  const x = (allItems.get(id) && !allItems.get(id).deleted && allItems.get(id).splits ? allItems.get(id) : null) || data[k].find(e => e.id === id) || (allItems.get(id) && !allItems.get(id).deleted ? allItems.get(id) : null); if (!x) return; let nk = k;
   const draw = () => {
     $("#dlgBody").innerHTML = `<h2>Edit</h2><div class="item" style="border:0;padding:0"><label class="full">Type<span class="seg" id="eK"><button type="button" data-v="g" class="${nk === "g" ? "on" : ""}">Expense</button><button type="button" data-v="i" class="${nk === "i" ? "on" : ""}">Income</button></span></label>
  <label>Amount ($)<input type="number" step="0.01" id="eA" value="${(x.cents / 100).toFixed(2)}"></label><label>Category<select id="eC">${catOptions(nk, nk === k ? catOf(k, x.cat).id : "otros", true)}</select></label><label>Detail <span class="muted small">(optional)</span><input id="eSub" list="eSubL" maxlength="60" placeholder="e.g. Kitchen supplies" value="${esc(subOf(x))}"><datalist id="eSubL"></datalist></label>
@@ -548,49 +558,66 @@ function openEdit(k, id) {
     $("#eS").onclick = async () => {
       const a = parseFloat($("#eA").value); if (!a || !isFinite(a)) return; const { id: _, ...rest } = x;
       const d = { ...rest, cents: Math.round(a * 100), cat: $("#eC").value, merchant: $("#eM").value.trim(), date: $("#eD").value || x.date, note: $("#eN").value.trim(), account: $("#eAcc").value, sub: $("#eSub").value.trim() };
+      if (x.splits?.length > 1 && nk === "g") { d.cat = x.cat; d.sub = ""; const diff = d.cents - x.cents; if (diff) { const sp = x.splits.map(t => ({ ...t })), big = sp.reduce((m, t) => t.cents > m.cents ? t : m, sp[0]); if (big.cents + diff > 0) { big.cents += diff; d.splits = sp; toast(`Split updated: ${catOf("g", big.cat).name} changed by ${money(diff)}.`) } else delete d.splits } }
+      else if (nk !== "g") delete d.splits;
       if (nk === k) await saveItem(k, d, x.id); else if (await saveItem(nk, d, x.id)) await removeItem(k, x.id); $("#dlg").close();
     };
     if (nk === "g" && k === "g") {
-      const grp = x.grp ? [...allItems.values()].filter(y => !y.deleted && y.grp === x.grp && y.kind === "g").sort((a, b) => (a.created || "").localeCompare(b.created || "")) : [x];
-      const tot = grp.reduce((a, y) => a + y.cents, 0);
-      $("#eSplit").innerHTML = grp.length > 1 ? `<div class="splitbox"><b>Split purchase · ${money(tot)}</b><ul>${grp.map(y => `<li><span>${esc(catLabel(y))}</span><b>${money(y.cents)}</b></li>`).join("")}</ul><div class="row"><button class="btn" type="button" id="eSplitEd">Change the split</button><button class="linkbtn" type="button" id="eUnsplit">Undo split</button></div></div>` : `<button class="btn" type="button" id="eSplitEd">Split into categories</button>`;
-      $("#eSplitEd").onclick = () => splitEditor(grp);
-      if ($("#eUnsplit")) $("#eUnsplit").onclick = async () => { const [f, ...rest] = grp, { id: _, grp: __, ...base } = f; await saveItem("g", { ...base, cents: tot }, f.id); for (const y of rest) await removeItem("g", y.id); $("#dlg").close(); toast("Joined back into one entry of " + money(tot)) };
+      // legacy: parts saved as separate entries sharing a grp id
+      const legacy = x.grp ? [...allItems.values()].filter(y => !y.deleted && y.grp === x.grp && y.kind === "g") : [];
+      if (legacy.length > 1) { $("#eSplit").innerHTML = `<button class="btn" type="button" id="eSplitEd">Change the split</button>`; $("#eSplitEd").onclick = async () => { await mergeGroup(x.grp); openEdit("g", legacy.sort((a, b) => (a.created || "").localeCompare(b.created || ""))[0].id) } }
+      else if (x.splits?.length > 1) {
+        $("#eSplit").innerHTML = `<div class="splitbox"><b>Split into ${x.splits.length} categories · ${money(x.cents)}</b><ul>${parts(x).map(y => `<li><span>${esc(catLabel(y))}</span><b>${money(y.cents)}</b></li>`).join("")}</ul><div class="row"><button class="btn" type="button" id="eSplitEd">Change the split</button><button class="linkbtn" type="button" id="eUnsplit">Undo split</button></div></div>`;
+        $("#eC").closest("label").hidden = true; $("#eSub").closest("label").hidden = true;
+        $("#eSplitEd").onclick = () => splitEditor(x);
+        $("#eUnsplit").onclick = async () => { const big = x.splits.reduce((m, t) => t.cents > m.cents ? t : m, x.splits[0]); const { id: _, splits: __, ...base } = x; await saveItem("g", { ...base, cat: big.cat, sub: big.sub || "" }, x.id); $("#dlg").close(); toast("Back to one category: " + catOf("g", big.cat).name) };
+      } else { $("#eSplit").innerHTML = `<button class="btn" type="button" id="eSplitEd">Split into categories</button>`; $("#eSplitEd").onclick = () => splitEditor(x) }
     }
     $("#eDel").onclick = async () => { $("#dlg").close(); const { id: _, ...rest } = x; await removeItem(k, x.id); toast("Deleted", () => saveItem(k, rest, x.id)) };
   };
   draw(); $("#dlg").showModal();
 }
-// Split one purchase into several categories. Parts are separate entries that share a "grp" id.
-function splitEditor(grp) {
-  const first = grp[0], tot = grp.reduce((a, y) => a + y.cents, 0);
-  let rows = grp.map(y => ({ id: y.id, cat: y.cat, amt: (y.cents / 100).toFixed(2), sub: y.sub || "" }));
+// Split one purchase into several categories: it stays ONE transaction, with a line per category.
+function splitEditor(x) {
+  const tot = x.cents;
+  let rows = x.splits?.length > 1 ? x.splits.map(t => ({ cat: t.cat, amt: (t.cents / 100).toFixed(2), sub: t.sub || "" })) : [{ cat: x.cat, amt: (x.cents / 100).toFixed(2), sub: subOf(x) || "" }];
   if (rows.length === 1) rows.push({ cat: "otros", amt: "", sub: "" });
   const left = () => tot - rows.reduce((a, r) => a + Math.round((parseFloat(r.amt) || 0) * 100), 0);
+  const leftTxt = l => l === 0 ? "✓ Adds up to " + money(tot) : l > 0 ? money(l) + " still to assign" : money(-l) + " too much";
   const paint = () => {
     const l = left();
-    $("#dlgBody").innerHTML = `<h2>Split ${esc(first.merchant || "this purchase")}</h2><p class="muted">${money(tot)} on ${esc(first.date)}. Put each part in its category; the parts must add up to ${money(tot)}.</p>
+    $("#dlgBody").innerHTML = `<h2>Split ${esc(x.merchant || "this purchase")}</h2><p class="muted">One purchase of ${money(tot)} on ${esc(x.date)}. Put each part in its category; the parts must add up to ${money(tot)}.</p>
     <div class="splitrows">${rows.map((r, i) => `<div class="srow" data-i="${i}"><select data-s="cat" aria-label="Category">${catOptions("g", r.cat, true)}</select><input data-s="sub" value="${esc(r.sub)}" placeholder="Detail (optional)" maxlength="60"><input data-s="amt" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(r.amt)}" placeholder="0.00" aria-label="Amount"><button type="button" class="taxbtn" data-tax="${i}" title="Add Massachusetts sales tax (6.25%)">+ MA tax</button>${rows.length > 2 ? `<button type="button" class="srx" data-x="${i}" aria-label="Remove">×</button>` : ""}</div>`).join("")}</div>
     <button class="linkbtn" type="button" id="sAdd">＋ Add another category</button>
-    <p class="splitleft ${l === 0 ? "ok" : "bad"}" id="splitLeft">${l === 0 ? "✓ Adds up to " + money(tot) : l > 0 ? money(l) + " still to assign" : money(-l) + " too much"}</p>
+    <p class="splitleft ${l === 0 ? "ok" : "bad"}" id="splitLeft">${leftTxt(l)}</p>
     <div class="row"><button class="btn main" id="sSave" type="button" ${l === 0 ? "" : "disabled"}>Save split</button><button class="btn" id="sBack" type="button">Back</button></div>`;
     const body = $("#dlgBody");
-    body.oninput = e => { const r = e.target.closest(".srow"); if (!r) return; rows[+r.dataset.i][e.target.dataset.s] = e.target.value; const l = left(), el = $("#splitLeft"); el.className = "splitleft " + (l === 0 ? "ok" : "bad"); el.textContent = l === 0 ? "✓ Adds up to " + money(tot) : l > 0 ? money(l) + " still to assign" : money(-l) + " too much"; $("#sSave").disabled = l !== 0 };
+    body.oninput = e => { const r = e.target.closest(".srow"); if (!r) return; rows[+r.dataset.i][e.target.dataset.s] = e.target.value; const l = left(), el = $("#splitLeft"); el.className = "splitleft " + (l === 0 ? "ok" : "bad"); el.textContent = leftTxt(l); $("#sSave").disabled = l !== 0 };
     body.onchange = e => { const r = e.target.closest(".srow"); if (r) rows[+r.dataset.i][e.target.dataset.s] = e.target.value };
     $("#sAdd").onclick = () => { const l = left(); rows.push({ cat: "otros", amt: l > 0 ? (l / 100).toFixed(2) : "", sub: "" }); paint() };
     body.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { rows.splice(+b.dataset.x, 1); paint() });
-    body.querySelectorAll("[data-tax]").forEach(b => b.onclick = () => { const r = rows[+b.dataset.tax], v = parseFloat(r.amt) || 0; if (!v) return; r.amt = (Math.round(v * 1.0625 * 100) / 100).toFixed(2); r.sub = r.sub || ""; paint(); toast(`${money(Math.round(v * 100))} + 6.25% MA tax = ${money(Math.round(v * 106.25))}`) });
-    $("#sBack").onclick = () => { body.oninput = body.onchange = null; openEdit("g", first.id) };
+    body.querySelectorAll("[data-tax]").forEach(b => b.onclick = () => { const r = rows[+b.dataset.tax], v = parseFloat(r.amt) || 0; if (!v) return; r.amt = (Math.round(v * 1.0625 * 100) / 100).toFixed(2); paint(); toast(`${money(Math.round(v * 100))} + 6.25% MA tax = ${money(Math.round(v * 106.25))}`) });
+    $("#sBack").onclick = () => { body.oninput = body.onchange = null; openEdit("g", x.id) };
     $("#sSave").onclick = async () => {
-      const parts = rows.filter(r => Math.round((parseFloat(r.amt) || 0) * 100) > 0); if (left() !== 0 || !parts.length) return;
-      const gid = parts.length > 1 ? (first.grp || "s" + first.id) : null, { id: _, grp: __, sub: ___, ...base } = first, used = new Set();
-      for (const r of parts) { const d = { ...base, cents: Math.round(parseFloat(r.amt) * 100), cat: r.cat, sub: r.sub.trim(), ...(gid ? { grp: gid } : {}) }; if (r.cat !== first.cat) { delete d.sfCat; d.note = "" } const id = r.id || newId(); used.add(id); await saveItem("g", d, id) }
-      for (const y of grp) if (!used.has(y.id)) await removeItem("g", y.id);
-      body.oninput = body.onchange = null; $("#dlg").close(); toast(parts.length > 1 ? `Split into ${parts.length} categories.` : "Saved.");
+      const ps = rows.filter(r => Math.round((parseFloat(r.amt) || 0) * 100) > 0).map(r => ({ cat: r.cat, cents: Math.round(parseFloat(r.amt) * 100), ...(r.sub.trim() ? { sub: r.sub.trim() } : {}) }));
+      if (left() !== 0 || !ps.length) return;
+      const { id: _, splits: __, grp: ___, ...base } = allItems.get(x.id) || x, big = ps.reduce((m, t) => t.cents > m.cents ? t : m, ps[0]);
+      const d = ps.length > 1 ? { ...base, cat: big.cat, sub: "", splits: ps } : { ...base, cat: ps[0].cat, sub: ps[0].sub || "" };
+      await saveItem("g", d, x.id); body.oninput = body.onchange = null; $("#dlg").close(); toast(ps.length > 1 ? `Split into ${ps.length} categories.` : "Saved.");
     };
   };
   paint();
 }
+// Older splits were separate entries sharing a grp id: join them into one transaction with split lines.
+async function mergeGroup(g) {
+  const ps = [...allItems.values()].filter(y => !y.deleted && y.grp === g && y.kind === "g").sort((a, b) => (a.created || "").localeCompare(b.created || ""));
+  if (ps.length < 2) return; const now = new Date().toISOString(), first = ps[0], big = ps.reduce((m, t) => t.cents > m.cents ? t : m, ps[0]);
+  const { grp: _, sub: __, ...base } = first;
+  const one = { ...base, cents: ps.reduce((a, t) => a + t.cents, 0), cat: big.cat, splits: ps.map(t => ({ cat: t.cat, cents: t.cents, ...(subOf(t) ? { sub: subOf(t) } : {}) })), note: ps.map(t => t.note).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ").slice(0, 200), updated: now };
+  const gone = ps.slice(1).map(t => ({ ...t, deleted: true, updated: now }));
+  await store.putItems([one, ...gone]); [one, ...gone].forEach(t => allItems.set(t.id, t));
+}
+async function mergeAllGroups() { if (await store.getMeta("splitV2")) return; const gs = new Set([...allItems.values()].filter(x => !x.deleted && x.grp && x.kind === "g").map(x => x.grp)); for (const g of gs) await mergeGroup(g); await store.setMeta("splitV2", 1); if (gs.size) rebuild() }
 // "＋ New category…" in any category list: make it right there, under a main category.
 document.addEventListener("change", e => {
   const sel = e.target; if (sel.tagName !== "SELECT" || sel.value !== "__new") return;
@@ -739,7 +766,7 @@ function csvPlan() {
     // Entered by hand on any device (maybe with no account or another one picked): same money, same store, within 5 days
     if (!hit) { hit = handPool.find(x => !used.has(x.id) && sameMoney(x, r) && dayDiff(x.date, r.date) <= 5 && (simMerchant(x.merchant, r.desc) || dayDiff(x.date, r.date) <= 1)); if (hit) res.fix.push({ id: hit.id, account: S.acc }) }
     // Same store, amount a bit different (tip added, gas pre-authorization): keep yours, update the amount to what the bank charged
-    if (!hit && r.cents < 0) { hit = handPool.concat(mine.filter(x => HAND.has(x.src || ""))).find(x => !used.has(x.id) && x.kind === "g" && !x.grp && !x.isGrp && dayDiff(x.date, r.date) <= 3 && simMerchant(x.merchant, r.desc) && Math.abs(x.cents - exp) <= Math.max(200, exp * .25)); if (hit) res.fix.push({ id: hit.id, account: S.acc, cents: exp, was: hit.cents }) }
+    if (!hit && r.cents < 0) { hit = handPool.concat(mine.filter(x => HAND.has(x.src || ""))).find(x => !used.has(x.id) && x.kind === "g" && !x.grp && !x.isGrp && !x.splits && dayDiff(x.date, r.date) <= 3 && simMerchant(x.merchant, r.desc) && Math.abs(x.cents - exp) <= Math.max(200, exp * .25)); if (hit) res.fix.push({ id: hit.id, account: S.acc, cents: exp, was: hit.cents }) }
     if (!hit && r.cents < 0) { const same = mine.filter(x => !used.has(x.id) && x.kind === "g" && Math.abs(new Date(x.date).getTime() - t) <= 864e5); outer: for (let i = 0; i < same.length; i++) for (let j = i + 1; j < same.length; j++) if (same[i].cents + same[j].cents === exp) { used.add(same[i].id); used.add(same[j].id); res.have.push(r); r._done = 1; break outer } if (r._done) continue }
     if (hit) { used.add(hit.id); res.have.push(r); continue }
     res.add.push({ ...r, cat: S.over[r.key] || (fromP ? fromP.kind + ":" + fromP.cat : csvGuess(r, isCard, learned)), ...(fromP?.sub ? { sub: fromP.sub } : {}) });
@@ -878,7 +905,7 @@ function budMatch(l, e) {
 }
 function budCompute(ym) {
   const [Y, M] = ym.split("-").map(Number), last = new Date(Y, M, 0).getDate();
-  const items = [...allItems.values()].filter(x => !x.deleted && x.date.startsWith(ym)).sort((a, b) => a.date < b.date ? -1 : 1);
+  const items = [...allItems.values()].filter(x => !x.deleted && x.date.startsWith(ym)).flatMap(parts).sort((a, b) => a.date < b.date ? -1 : 1);
   const lines = budget.lines.map(l => ({ ...l, act: 0, n: 0, ents: [] })); const unplanned = { 1: [], 2: [] };
   const order = [...lines.filter(l => l.t !== "var"), ...lines.filter(l => l.t === "var")];
   // Pete is paid every other Thursday; the deposit usually lands the day before
@@ -1081,7 +1108,7 @@ async function fixUtensilHint() {
   const c = cats.g.find(c => c.id === "kitchen-utensils"); if (c && /kitchen supplies|suministros/i.test(c.hint || "")) { c.hint = c.hint.replace(/,?\s*(kitchen supplies|suministros de cocina)/gi, ""); saveCats(true) }
 }
 async function addNewCats() { const done = (await store.getMeta("catAdded")) || []; let add = false; for (const c of CAT_ADDS) { if (done.includes(c.id)) continue; done.push(c.id); if (cats[c.k].some(x => x.id === c.id)) continue; const i = cats[c.k].findIndex(x => x.id === "otros"); cats[c.k].splice(i < 0 ? cats[c.k].length : i, 0, { id: c.id, name: c.name, hint: c.hint, color: c.color || "#fb923c" }); add = true } await store.setMeta("catAdded", done); if (add) saveCats(true) }
-function ensureCats() { let add = false; for (const k of ["g", "i"]) { const have = new Set(cats[k].map(c => c.id)); const used = new Set([...allItems.values()].filter(x => x.kind === k && !x.deleted).map(x => x.cat)); const miss = DEF[k].filter(c => !have.has(c.id) && used.has(c.id)); if (miss.length) { add = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } } if (add) saveCats(true) }
+function ensureCats() { let add = false; for (const k of ["g", "i"]) { const have = new Set(cats[k].map(c => c.id)); const used = new Set([...allItems.values()].filter(x => x.kind === k && !x.deleted).flatMap(parts).map(x => x.cat)); const miss = DEF[k].filter(c => !have.has(c.id) && used.has(c.id)); if (miss.length) { add = true; const i = cats[k].findIndex(c => c.id === "otros"); cats[k].splice(i < 0 ? cats[k].length : i, 0, ...miss.map(c => ({ ...c }))) } } if (add) saveCats(true) }
 async function mergeIn(p) {
   let added = 0, updated = 0, removed = 0, photos = 0; const changed = [];
   for (const x of p.items) {
@@ -1090,7 +1117,7 @@ async function mergeIn(p) {
     if (!cur) { if (!x.deleted) added++; changed.push(x) }
     else if (String(x.updated) > String(cur.updated)) { if (x.deleted && !cur.deleted) removed++; else if (!x.deleted) updated++; changed.push(x) }
   }
-  const clean = changed.map(x => { const o = { account: x.account ? String(x.account).slice(0, 80) : "", id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat); if (x.sub) o.sub = String(x.sub).slice(0, 60); if (x.grp) o.grp = String(x.grp).slice(0, 40); if (x.pending) o.pending = true;  return o });
+  const clean = changed.map(x => { const o = { account: x.account ? String(x.account).slice(0, 80) : "", id: x.id, kind: x.kind, cents: Math.round(+x.cents || 0), merchant: String(x.merchant || ""), cat: String(x.cat || "otros"), date: x.date, y: +x.date.slice(0, 4), note: String(x.note || ""), receipt: x.receipt ? String(x.receipt) : null, src: String(x.src || ""), by: String(x.by || ""), created: String(x.created || x.updated || ""), updated: String(x.updated || ""), deleted: !!x.deleted }; if (x.sfCat) o.sfCat = String(x.sfCat); if (x.sub) o.sub = String(x.sub).slice(0, 60); if (x.grp) o.grp = String(x.grp).slice(0, 40); if (Array.isArray(x.splits) && x.splits.length > 1) { const sp = x.splits.slice(0, 20).map(t => ({ cat: String(t.cat || "otros").slice(0, 40), cents: Math.round(+t.cents || 0), ...(t.sub ? { sub: String(t.sub).slice(0, 60) } : {}) })); if (sp.reduce((a, t) => a + t.cents, 0) === o.cents) o.splits = sp } if (x.pending) o.pending = true;  return o });
   await store.putItems(clean); clean.forEach(x => allItems.set(x.id, x));
   if (Array.isArray(p.receipts) && p.receipts.length) {
     const have = new Set(await store.receiptIds());
@@ -1211,7 +1238,7 @@ $("#meChange").onclick = () => { showApp(false); scrollTo(0, 0) };
     { const bd = await store.getMeta("budget"); if (bd && Array.isArray(bd.lines) && bd.lines.length && (bd.v || 1) >= BUD_V) budget = bd }
     balances = (await store.getMeta("balances")) || {}; ledger = (await store.getMeta("ledger")) || {};
     { const iv = await store.getMeta("invest"); if (iv && Array.isArray(iv.items)) invest = iv }
-    ensureCats(); await addNewCats(); await renameCats(); await retireCats(); await fixUtensilHint();
+    ensureCats(); await addNewCats(); await renameCats(); await retireCats(); await fixUtensilHint(); await mergeAllGroups();
     me = await store.getMeta("me");
   } catch (e) { console.warn(e); note("This browser won't let me save data. Open the installed app or regular Chrome (not Incognito).") }
   if (!me) showApp(false);
