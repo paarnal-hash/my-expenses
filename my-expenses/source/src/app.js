@@ -46,7 +46,8 @@ const DEF = {
 const KN = { g: "Expense", i: "Income" };
 const ACC_DEF = ["Citi Checking (closed)", "Citi Accelerate Savings", "Fidelity Cash Management", "X Money", "DCU Free Checking", "DCU Primary Savings", "Fidelity Visa 8903", "Costco Visa (Citi)", "Citi Double Cash · Ana 7592", "Citi Double Cash · Pete 2865", "Amazon Chase Visa", "Cash"];
 const ACC_MAP = { "costco anywhere visa card by citi": "Costco Visa (Citi)", "ana citi double cash card 7592": "Citi Double Cash · Ana 7592", "pete citi double cash card 2865": "Citi Double Cash · Pete 2865", "amazon chase": "Amazon Chase Visa", "fidelity rewards visa signature card 8903": "Fidelity Visa 8903", "fidelity visa 8903": "Fidelity Visa 8903", "citi accelerate savings": "Citi Accelerate Savings", "fidelity cash management": "Fidelity Cash Management", "checking": "Citi Checking (closed)", "citi checking": "Citi Checking (closed)", "x money": "X Money", "dcu": "DCU Free Checking", "dcu checking": "DCU Free Checking", "dcu savings": "DCU Primary Savings", "cash": "Cash" };
-const accName = raw => { const t = String(raw || "").replace(/[\u00a0®]/g, " ").replace(/\s+/g, " ").trim(); return t ? (ACC_MAP[t.toLowerCase()] || t) : "" };
+const accMemo = new Map();
+const accName = raw => { if (!raw) return ""; let v = accMemo.get(raw); if (v === undefined) { const t = String(raw).replace(/[\u00a0®]/g, " ").replace(/\s+/g, " ").trim(); v = t ? (ACC_MAP[t.toLowerCase()] || t) : ""; if (accMemo.size > 5000) accMemo.clear(); accMemo.set(raw, v) } return v };
 let accounts = ACC_DEF.slice(), lastAcc = "";
 function allAccounts() { const set = new Set(accounts); for (const x of allItems.values()) { const a = accName(x.account); if (a && !x.deleted) set.add(a) } return [...set] }
 const accOptions = sel => `<option value="">No account</option>` + allAccounts().filter(a => !accInfo(a).closed || a === sel).map(a => `<option ${a === sel ? "selected" : ""}>${esc(a)}</option>`).join("");
@@ -139,7 +140,7 @@ function row(e) {
   if (e.parts) { const [, m, d] = e.date.split("-");
     return `<li data-id="${esc(e.parts[0]._p || e.parts[0].id)}" data-k="g" class="splitrow"><span class="dot" style="background:${esc(groupOf("g", e.parts[0].cat).color)}"></span><span class="t"><b>${esc(e.merchant || "Split purchase")}</b><span class="muted"><span class="splitb">split ${e.parts.length}</span> · ${MES[+m - 1]} ${+d}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span><span class="parts">${e.parts.map(p => `<span><i style="background:${esc(groupOf("g", p.cat).color)}"></i>${esc(catLabel(p).replace(/^[^›]*› /, groupOf("g", p.cat).cats.length > 1 ? "" : "$&"))}<b>${money(p.cents)}</b></span>`).join("")}</span></span><span class="amt">${money(e.cents)}</span></li>` }
   const c = catOf(e.kind, e.cat); const [, m, d] = e.date.split("-"); const inc = e.kind === "i", sub = subOf(e);
-  return `<li data-id="${esc(e._p || e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))}${(e.grp || e._p) && !inc ? ` <span class="splitb">split</span>` : ""}${e.pending ? ` <span class="pendb">processing</span>` : ""} · ${MES[+m - 1]} ${+d}${e.note && e.note !== accName(e.account) && !(sub && e.note.toLowerCase().replace(/[^a-z]/g, "").includes(sub.toLowerCase().replace(/[^a-z]/g, ""))) ? " · " + esc(e.note) : ""}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
+  return `<li data-id="${esc(e._p || e.id)}" data-k="${e.kind}"><span class="dot" style="background:${esc(inc ? c.color : groupOf("g", e.cat).color)}"></span><span class="t"><b>${esc(e.merchant || c.name)}</b><span class="muted">${inc ? "Income · " : ""}${esc(catLabel(e))}${(e.grp || e._p) && !inc ? ` <span class="splitb">split</span>` : ""}${e.pending ? ` <span class="pendb">processing</span>` : ""} · ${MES[+m - 1]} ${+d}${(() => { const an = accName(e.account), nt = (e.note || "").split(" · ").filter(t => t && t !== an && t !== e.account).join(" · "); return nt && !(sub && nt.toLowerCase().replace(/[^a-z]/g, "") === sub.toLowerCase().replace(/[^a-z]/g, "")) ? " · " + esc(nt) : "" })()}${e.account ? " · " + esc(accName(e.account)) : ""}${e.receipt ? " · with receipt" : ""}</span></span><span class="amt${inc ? " inc" : ""}">${inc ? "+" : ""}${money(e.cents)}</span></li>`;
 }
 function gbars(list, label) {
   const by = {}; list.forEach(e => { const g = groupOf("g", e.cat); (by[g.id] ||= { g, t: 0, ents: [], sub: {} }); by[g.id].t += e.cents; by[g.id].ents.push(e); const sn = chipName(e, g.cats.length > 1); if (sn) by[g.id].sub[sn] = (by[g.id].sub[sn] || 0) + e.cents });
@@ -246,9 +247,7 @@ function render() {
   renderAccounts(G, I); renderMami(G, I); renderVersus(G, I); if (location.hash === "#budget") renderBudget(); if (location.hash === "#invested") renderInvest();
   const cnt = {}; for (const x of allItems.values()) if (!x.deleted) { const a = accName(x.account); if (a) cnt[a] = (cnt[a] || 0) + 1 }
   $("#accList").innerHTML = allAccounts().filter(a => !cnt[a]).map(a => `<li style="cursor:default"><span class="t"><b>${esc(a)}</b><span class="muted">${cnt[a] ? cnt[a] + " entries" : "No entries yet"}</span></span>${cnt[a] ? "" : `<button class="btn warn" type="button" data-delacc="${esc(a)}">Delete</button>`}</li>`).join("");
-  const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
-  $("#lTotal").textContent = `${list.length} entries · ` + (fKind === "g" ? "expenses " + money(sum(lg)) : fKind === "i" ? "income " + money(sum(li)) : `in ${money(sum(li))} · out ${money(sum(lg))}`);
-  $("#all").innerHTML = (joinSplits(list).slice(0, 500).map(row).join("") + (list.length > 500 ? `<li class="empty">Showing 500 of ${list.length}. Use the filters to see the rest.</li>` : "")) || `<li class="empty">No entries match that filter.</li>`;
+  renderActivity();
   for (const k of ["g", "i"]) {
     const used = {}; data[k].forEach(e => used[e.cat] = 1);
     $("#catList-" + k).innerHTML = cats[k].map((c, i) => `<div class="cr" data-i="${i}" data-k="${k}"><button class="sw" type="button" data-act="color" style="background:${esc(c.color)}" aria-label="Change color"></button><input data-f="name" value="${esc(c.name)}" aria-label="Name"><input class="hint" data-f="hint" value="${esc(c.hint)}" placeholder="Hints: words or places" aria-label="Hints">${c.id === "otros" || used[c.id] ? "<span></span>" : '<button class="btn warn" type="button" data-act="del">Delete</button>'}</div>`).join("");
@@ -265,6 +264,11 @@ function render() {
 }
 const other = () => me === "Pete" ? "Ana" : me === "Ana" ? "Pete" : "the other person";
 const fmtDate = iso => new Date(iso).toLocaleString("en-US", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+function renderActivity() {
+  const list = filtered(), lg = list.filter(e => e.kind === "g"), li = list.filter(e => e.kind === "i");
+  $("#lTotal").textContent = `${list.length} entries · ` + (fKind === "g" ? "expenses " + money(sum(lg)) : fKind === "i" ? "income " + money(sum(li)) : `in ${money(sum(li))} · out ${money(sum(lg))}`);
+  $("#all").innerHTML = (joinSplits(list).slice(0, 500).map(row).join("") + (list.length > 500 ? `<li class="empty">Showing 500 of ${list.length}. Use the filters to see the rest.</li>` : "")) || `<li class="empty">No entries match that filter.</li>`;
+}
 function filtered() {
   let fc = $("#fCat").value; const fm = $("#fMonth").value, q = $("#q").value.trim().toLowerCase(), fa = $("#fAcc").value;
   let fk = fKind; if (!fKind && fc) [fk, fc] = fc.split(":");
@@ -285,6 +289,7 @@ function dayShift(t) {
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
 // Finds a category (or a detail like "Pillows") the person named in what they typed or said.
+let detailMap = null;
 function typedCat(low, k) {
   const norm = x => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[&,()/]/g, " ").replace(/\s+/g, " ").trim();
   const t = " " + norm(low) + " ", has = w => w.length > 2 && t.includes(" " + w + " ");
@@ -300,7 +305,7 @@ function typedCat(low, k) {
     if (sc > score) { score = sc; best = { cat: c.id } }
   }
   if (k === "g") { // details used before (Kitchen supplies, Pillows, Parking…)
-    const m = new Map(); for (const x of allItems.values()) { if (x.deleted || x.kind !== "g") continue; const d = subOf(x); if (d && d.length > 3) { const key = norm(d), e = m.get(key) || { d, cats: {} }; e.cats[x.cat] = (e.cats[x.cat] || 0) + 1; m.set(key, e) } }
+    const m = detailMap ||= (() => { const m = new Map(); for (const x of [...allItems.values()].flatMap(parts)) { if (x.deleted || x.kind !== "g") continue; const d = subOf(x); if (d && d.length > 3) { const key = norm(d), e = m.get(key) || { d, cats: {} }; e.cats[x.cat] = (e.cats[x.cat] || 0) + 1; m.set(key, e) } } return m })();
     for (const [key, e] of m) if (has(key) || (marker && marker.startsWith(key))) { const sc = 3 + key.length / 100; if (sc > score || (best && best.cat && sc >= 3 && !best.sub && score < 4)) { const cat = Object.entries(e.cats).sort((a, b) => b[1] - a[1])[0][0]; if (sc > score) { score = sc; best = { cat, sub: e.d } } else if (best.cat === cat) best.sub = e.d } }
     if (!best) { const g = GROUPS.find(g => has(norm(g.name)) || (marker && marker.startsWith(norm(g.name)))); if (g) best = { cat: g.cats.includes("casa") ? "casa" : g.cats[0] } }
   }
@@ -311,7 +316,8 @@ function localParse(t) {
   for (const p of t.split(/\s+(?:y|and)\s+|,(?!\d{3})|;|\n/i)) {
     const m = p.match(/\$?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)/); if (!m) continue; const low = p.toLowerCase();
     const kind = /me pagaron|nos dio|me dio|nos dieron|recib[ií]|sueldo|salario|bono|ingreso|me entr[óo]|nos entr[óo]|dep[óo]sito|cobr[ée]|gave (us|me)|paid (us|me)|got paid|received|paycheck|salary|bonus|income|deposit|came in|refund/.test(low) ? "ingreso" : "gasto"; const k = kind === "ingreso" ? "i" : "g";
-    const has = h => { h = h.trim().toLowerCase(); return h.length > 1 && new RegExp("(^|[^\\p{L}])" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^\\p{L}])", "u").test(low) };
+    const padded = " " + low.replace(/[^\p{L}\p{N}]+/gu, " ") + " ";   // word boundaries without building a RegExp per hint
+    const has = h => { h = h.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); return h.length > 1 && padded.includes(" " + h + " ") };
     // Category you name ("for bedding", "category groceries", "para hallacas") wins; then a detail you've used before; then the usual hints.
     const said = typedCat(low, k), hinted = cats[k].map(c => ({ c, L: Math.max(0, ...[c.name, ...(c.hint || "").split(",")].filter(has).map(h => h.trim().length)) })).filter(x => x.L).sort((a, b) => b.L - a.L)[0]?.c;
     const c = said?.cat ? catOf(k, said.cat) : hinted;
@@ -400,7 +406,7 @@ async function removeItem(k, id) {
   const t = { ...x, deleted: true, updated: new Date().toISOString(), by: me };
   try { await store.putItem(t); allItems.set(id, t); rebuild() } catch (e) { console.warn(e) }
 }
-function rebuild() { setTimeout(() => { try { paintCsvNote() } catch { } }, 0);
+function rebuild() { detailMap = null; setTimeout(() => { try { paintCsvNote() } catch { } }, 0);
   const g = [], i = [];
   const cap = [];
   for (const x of allItems.values()) if (!x.deleted && x.y === year) (x.kind === "i" ? (CAPITAL.has(x.cat) ? cap : i) : g).push(...parts(x));
@@ -538,7 +544,7 @@ $("#shotRead").onclick = async () => {
 ["#recent", "#all"].forEach(s => $(s).addEventListener("click", e => { const li = e.target.closest("li[data-id]"); if (li) openEdit(li.dataset.k, li.dataset.id) }));
 document.querySelectorAll("#bars,#ibars").forEach(b => b.addEventListener("click", e => { const x = e.target.closest("[data-cat]"); if (!x) return; fKind = x.dataset.k; location.hash = "activity"; setTimeout(() => { render(); $("#fCat").value = x.dataset.cat; render() }, 0) }));
 $("#fKind").addEventListener("click", e => { if (e.target.dataset.k == null) return; fKind = e.target.dataset.k; $("#fCat").value = ""; render() });
-["#q", "#fCat", "#fMonth", "#fAcc"].forEach(s => $(s).addEventListener("input", render));
+{ let t = 0; ["#q", "#fCat", "#fMonth", "#fAcc"].forEach(s => $(s).addEventListener("input", () => { clearTimeout(t); t = setTimeout(renderActivity, s === "#q" ? 160 : 0) })) }
 $("#pMonth").addEventListener("change", e => { pieMonth = e.target.value; renderMonthPie() });
 $("#yearSel").addEventListener("change", e => { year = +e.target.value; rebuild() });
 $("#vYear").addEventListener("change", e => { year = +e.target.value; rebuild() });
@@ -726,8 +732,8 @@ function dupOf(p) {
 // Same purchase entered twice (phone + website, or typed + photo): pairs to check.
 function findDupes() {
   const ign = new Set(dupIgnore), cut = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
-  const xs = [...allItems.values()].filter(x => !x.deleted && !x.pending && !x.grp && x.date >= cut).sort((a, b) => a.date.localeCompare(b.date)), out = [];
-  for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length && dayDiff(xs[i].date, xs[j].date) <= 3; j++) {
+  const xs = [...allItems.values()].filter(x => !x.deleted && !x.pending && !x.grp && x.date >= cut).sort((a, b) => a.date.localeCompare(b.date)), out = [], dn = xs.map(x => Date.parse(x.date) / 864e5);
+  for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length && dn[j] - dn[i] <= 3; j++) {
     const a = xs[i], b = xs[j]; if (a.kind !== b.kind || a.cents !== b.cents) continue;
     if (!(HAND.has(a.src || "") || HAND.has(b.src || ""))) continue;          // two bank rows can legitimately repeat
     if (!simMerchant(a.merchant, b.merchant)) continue;

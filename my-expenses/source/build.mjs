@@ -4,7 +4,7 @@ import { cpSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, st
 import { join, relative } from "path";
 const BUILD = Date.now().toString(36);
 rmSync("dist", { recursive: true, force: true }); mkdirSync("dist/tess/core", { recursive: true }); mkdirSync("dist/tess/lang", { recursive: true });
-await build({ entryPoints: ["src/app.js"], bundle: true, minify: true, format: "esm", target: "es2020", outfile: "dist/app.js", logLevel: "warning", define: { __BUILD__: JSON.stringify(BUILD) } });
+await build({ entryPoints: ["src/app.js"], bundle: true, minify: !process.env.NOMIN, format: "esm", target: "es2020", outfile: "dist/app.js", logLevel: "warning", define: { __BUILD__: JSON.stringify(BUILD) } });
 for (const f of ["index.html", "styles.css", "manifest.webmanifest", "icons", "fonts"]) cpSync("src/" + f, "dist/" + f, { recursive: true });
 writeFileSync("dist/index.html", readFileSync("dist/index.html", "utf8").replace(/(src|href)="(app\.js|styles\.css)"/g, `$1="$2?v=${BUILD}"`));
 cpSync("node_modules/tesseract.js/dist/worker.min.js", "dist/tess/worker.min.js");
