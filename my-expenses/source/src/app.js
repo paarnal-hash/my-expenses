@@ -274,8 +274,9 @@ function typedCat(low, k) {
   for (const c of cats[k]) {
     const n = norm(c.name), first = n.split(" ")[0];
     let sc = has(n) ? 4 : 0;
-    if (!sc && marker && (marker.startsWith(n) || stem(marker.split(" ")[0]) === stem(first))) sc = 3.5;
-    if (!sc && first.length > 3 && has(first) && !["home", "the", "and"].includes(first)) sc = 2.5;
+    const oneWord = !n.includes(" ");
+    if (!sc && marker && (marker.startsWith(n) || (oneWord && stem(marker.split(" ")[0]) === stem(first)))) sc = 3.5;
+    if (!sc && first.length > 3 && has(first) && (oneWord || !["home", "the", "and", "kitchen", "car", "gas", "rent", "health", "personal", "move"].includes(first))) sc = 2.5;
     if (sc > score) { score = sc; best = { cat: c.id } }
   }
   if (k === "g") { // details used before (Kitchen supplies, Pillows, Parking…)
